@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jimi</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="stage">
+    <section id="feed" aria-live="polite" aria-label="助手输出"></section>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="attachmentBar" class="attachment-bar" aria-label="已添加的附件" hidden></div>
+
+    <form id="composer" class="composer" autocomplete="off" novalidate>
+      <div class="brand-grip" id="dragHandle" title="按住空白处拖动窗口">
+        <span class="brand-mark" aria-hidden="true">J</span>
+      </div>
+
+      <div class="input-wrap">
+        <textarea id="input" rows="1" maxlength="12000" placeholder="发消息，或让我看当前页面…" aria-label="输入消息"></textarea>
+      </div>
+
+      <div class="composer-actions">
+        <button type="button" class="icon-btn" id="attachBtn" title="添加图片或文件（也可以直接拖进窗口）" aria-label="添加图片或文件">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="optionsBtn" title="模型 / 思考强度 / 权限" aria-label="对话选项" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="clearBtn" title="新对话" aria-label="新对话" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="settingsBtn" title="设置" aria-label="打开设置">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="hideBtn" title="隐藏到托盘 (Esc)" aria-label="隐藏到托盘">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.2-4.2M12 15l4.2-4.2M5 20h14"/></svg>
+        </button>
+        <button type="submit" class="send-btn" id="sendBtn" title="发送 (Enter)" aria-label="发送" disabled>
+          <svg class="icon-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5.5M6.2 11.3L12 5.5l5.8 5.8"/></svg>
+          <svg class="icon-stop" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/></svg>
+        </button>
+      </div>
+
+      <div class="provider-row" id="providerRow" aria-live="off">
+        <span class="status-dot" id="statusDot"></span>
+        <span class="provider-name" id="providerName">DeepSeek 官方</span>
+        <span class="provider-model" id="providerModel">deepseek-flash</span>
+        <span class="provider-thinking" id="thinkingLabel"></span>
+        <span class="provider-permission" id="permissionLabel"></span>
+      </div>
+    </form>
+
+    <section id="optionsPanel" class="options-panel" hidden aria-label="对话选项">
+      <div class="opt-row">
+        <label class="opt-label" for="quickModel">模型</label>
+        <div class="opt-control">
+          <div class="model-combo quick-model-combo" id="quickModelCombo">
+            <input id="quickModel" type="text" spellcheck="false" autocomplete="off" placeholder="模型名称" role="combobox" aria-autocomplete="none" aria-expanded="false" aria-controls="quickModelMenu">
+            <button type="button" class="combo-toggle" id="quickModelToggle" title="展开模型列表" aria-label="展开模型列表" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <button type="button" class="opt-btn" id="quickFetchModelsBtn" title="从当前 AI 来源获取模型列表">获取</button>
+        </div>
+      </div>
+      <div class="model-menu quick-model-menu" id="quickModelMenu" role="listbox" aria-label="模型列表" hidden></div>
+      <div class="opt-row">
+        <span class="opt-label">思考强度</span>
+        <div class="seg" id="thinkingSeg" role="radiogroup" aria-label="思考强度"></div>
+      </div>
+      <div class="opt-row">
+        <label class="opt-label" for="quickPermission">权限</label>
+        <div class="opt-control">
+          <select id="quickPermission" aria-label="访问权限"></select>
+          <button type="button" class="opt-btn" id="quickManagePermission" title="在设置中配置权限与限制区域文件夹">设置</button>
+        </div>
+      </div>
+      <div class="opt-hint" id="quickHint"></div>
+    </section>
+  </main>
+
+  <input id="fileInput" type="file" multiple hidden aria-hidden="true">
+  <div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true">
+    <div class="drop-overlay-inner">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 17v1.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+      <span>松开即可读取图片 / 文件</span>
+    </div>
+  </div>
+  <div id="imageViewer" class="image-viewer" hidden role="dialog" aria-modal="true" aria-label="图片预览">
+    <div class="image-viewer-panel">
+      <img id="imageViewerImg" alt="">
+      <div class="image-viewer-actions">
+        <button type="button" id="imageViewerSave">保存图片</button>
+        <button type="button" id="imageViewerClose">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

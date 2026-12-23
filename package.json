@@ -1,0 +1,36 @@
+{
+  "name": "jimi-assistant",
+  "productName": "Jimi",
+  "version": "1.0.1",
+  "description": "常驻桌面的胶囊 AI 助手 Jimi：支持 10 种 AI 来源、完全开放/限制区域/仅限聊天三档权限、默认按需读取的整屏屏幕感知与多显示器截图、图片/文件读取，内置多部署渠道与推理参数可调的“本地模型”、登录自己的 GPT / Claude / Gemini / DeepSeek 网页账号使用网页额度的本机回环反代，以及窗口级观察、UIA 语义控件操作与全屏/窗口截图兜底的桌面自动化能力。",
+  "main": "src/main.js",
+  "private": true,
+  "author": "Jimi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HHZalive/Jimi.git"
+  },
+  "homepage": "https://github.com/HHZalive/Jimi#readme",
+  "bugs": {
+    "url": "https://github.com/HHZalive/Jimi/issues"
+  },
+  "scripts": {
+    "start": "electron . --no-sandbox",
+    "test": "node tests/assistant-images.test.js && node tests/input-matching.test.js && node tests/web-quota.test.js",
+    "test:e2e": "node tests/e2e.js",
+    "test:images": "node tests/assistant-images.test.js",
+    "test:web": "node tests/web-quota.test.js && node tests/e2e-web.js && node tests/e2e-web-multi.js",
+    "pack": "node scripts/pack.js",
+    "pack:release": "node scripts/pack.js --no-install",
+    "install:app": "node scripts/install.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^19.0.0",
+    "electron": "45.8.2",
+    "playwright-core": "^1.55.0"
+  },
+  "dependencies": {
+    "undici": "^7.30.5"
+  }
+}

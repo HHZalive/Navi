@@ -1,0 +1,29 @@
+name: 使用问题
+description: 安装、配置、模型连接或权限使用方面的疑问
+title: "[Question] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提问前可以先看 README 的“直接使用”“AI 来源”和“已知限制”。请勿粘贴 API Key、Cookie 或私人文件内容。
+  - type: input
+    id: version
+    attributes:
+      label: Jimi 版本
+      placeholder: "例如 1.0.1"
+  - type: textarea
+    id: question
+    attributes:
+      label: 你的问题
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已经尝试过的步骤
+      description: 例如检查过代理、测试连接结果、权限设置等
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关截图或报错（已打码）

@@ -1,0 +1,71 @@
+name: Bug 反馈
+description: 程序崩溃、界面异常、模型调用失败或桌面自动化不符合预期
+title: "[Bug] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索已有 Issue。
+        **请勿粘贴 API Key、网页 Cookie、完整 config.json 或个人隐私内容。** 日志和截图请先打码。
+  - type: input
+    id: version
+    attributes:
+      label: Jimi 版本
+      description: 设置页底部或 `package.json` 中的版本号
+      placeholder: "例如 1.0.1"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      placeholder: "例如 Windows 11 23H2 / Windows 10 22H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: 当前 AI 来源类别
+      options:
+        - API（DeepSeek / GLM / Kimi / GPT / Gemini / Claude / Qwen / MiniMax）
+        - 本地模型
+        - 网页账号额度（DeepSeek / GPT / Claude / Gemini）
+        - 不确定 / 与 AI 来源无关
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 当前模型与权限
+      description: 模型名（例如 deepseek-flash）+ 权限（完全开放 / 限制区域 / 仅限聊天）
+      placeholder: "例如 deepseek-flash · 完全开放"
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请尽量给出从启动到出现问题的具体步骤
+      placeholder: |
+        1. 打开设置，选择...
+        2. 在输入框发送...
+        3. 看到...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果与错误信息
+      description: 可直接粘贴错误提示文字；截图请确认已打码
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 是否使用代理、是否为双屏/多屏、是否拖入文件、相关日志片段（已打码）等

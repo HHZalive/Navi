@@ -1,0 +1,464 @@
+'use strict';
+
+/**
+ * 外部受支持浏览器登录（用于 GPT / Claude / Gemini 的 Google OAuth 登录）。
+ *
+ * Google 不允许在 Electron 这类内嵌 Chromium 中完成账号登录。这里改为启动本机
+ * 安装的真实 Chrome / Edge，使用 Jimi 专用 profile 和临时回环调试端口让用户
+ * 手工登录；登录完成后通过 CDP 读取该服务域的 Cookie，再导入 Electron 的
+ * persist:jimi-web-<vendor> 分区，后续网页反代与隐藏页面继续复用原逻辑。
+ */
+
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const START_TIMEOUT_MS = 20000;
+const CONNECT_TIMEOUT_MS = 8000;
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function unrefTimer(timer) {
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  return timer;
+}
+
+function browserCandidates(env = process.env) {
+  const pf = env.ProgramFiles || 'C:\\Program Files';
+  const pf86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const local = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const list = [];
+  if (env.JIMI_EXTERNAL_BROWSER) {
+    list.push({ path: String(env.JIMI_EXTERNAL_BROWSER), name: '指定浏览器' });
+  }
+  list.push(
+    { path: path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'), name: 'Google Chrome' },
+    { path: path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'), name: 'Google Chrome' },
+    { path: path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'), name: 'Google Chrome' },
+    { path: path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), name: 'Microsoft Edge' },
+    { path: path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), name: 'Microsoft Edge' },
+    { path: path.join(local, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), name: 'Microsoft Edge' },
+  );
+  return list;
+}
+
+function findSupportedBrowser(env = process.env) {
+  for (const item of browserCandidates(env)) {
+    try {
+      if (item.path && fs.existsSync(item.path)) return { path: item.path, name: item.name };
+    } catch (_) { /* ignore */ }
+  }
+  return null;
+}
+
+function domainMatches(domain, suffix) {
+  const d = String(domain || '').replace(/^\./, '').toLowerCase();
+  const s = String(suffix || '').replace(/^\./, '').toLowerCase();
+  return Boolean(d && s && (d === s || d.endsWith('.' + s)));
+}
+
+function filterCookiesForVendor(cookies, vendor) {
+  const domains = vendor && Array.isArray(vendor.cookieDomains) ? vendor.cookieDomains : [];
+  if (!domains.length) return [];
+  return (Array.isArray(cookies) ? cookies : []).filter((cookie) => {
+    if (!cookie || !cookie.name || typeof cookie.value !== 'string' || !cookie.value) return false;
+    return domains.some((suffix) => domainMatches(cookie.domain, suffix));
+  });
+}
+
+function hasLoginCookie(cookies, vendor) {
+  if (!vendor) return false;
+  const names = Array.isArray(vendor.cookieNames) ? vendor.cookieNames : [];
+  return (Array.isArray(cookies) ? cookies : []).some((cookie) => {
+    if (!cookie || !cookie.name || !cookie.value) return false;
+    const name = String(cookie.name);
+    if (names.includes(name)) return true;
+    return vendor.id === 'gpt'
+      && /session-token(?:\.\d+)?$/i.test(name)
+      && domainMatches(cookie.domain, 'chatgpt.com');
+  });
+}
+
+function mapSameSite(value) {
+  const v = String(value || '').toLowerCase();
+  if (v === 'strict') return 'strict';
+  if (v === 'lax') return 'lax';
+  if (v === 'none' || v === 'no_restriction') return 'no_restriction';
+  return 'unspecified';
+}
+
+function toElectronCookie(cookie) {
+  if (!cookie || !cookie.name || typeof cookie.value !== 'string') return null;
+  const name = String(cookie.name);
+  const rawDomain = String(cookie.domain || '');
+  const host = rawDomain.replace(/^\./, '').toLowerCase();
+  if (!host) return null;
+  const cookiePath = typeof cookie.path === 'string' && cookie.path.startsWith('/') ? cookie.path : '/';
+  const details = {
+    url: `https://${host}${cookiePath}`,
+    name,
+    value: cookie.value,
+    path: cookiePath,
+    secure: Boolean(cookie.secure),
+    httpOnly: Boolean(cookie.httpOnly),
+  };
+  if (!/^__Host-/i.test(name) && rawDomain) details.domain = rawDomain;
+  const expires = Number(cookie.expires);
+  if (!cookie.session && Number.isFinite(expires) && expires > 0) details.expirationDate = expires;
+  details.sameSite = mapSameSite(cookie.sameSite);
+  return details;
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
+      server.close(() => {
+        if (port) resolve(port);
+        else reject(new Error('无法分配本机调试端口'));
+      });
+    });
+  });
+}
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.ws = null;
+    this.nextId = 0;
+    this.pending = new Map();
+    this.closed = false;
+  }
+
+  connect(timeoutMs = CONNECT_TIMEOUT_MS) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let ws;
+      try {
+        ws = new WebSocket(this.wsUrl);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      this.ws = ws;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { ws.close(); } catch (_) { /* ignore */ }
+        reject(new Error('连接系统浏览器调试端口超时'));
+      }, timeoutMs);
+      unrefTimer(timer);
+      ws.addEventListener('open', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      });
+      ws.addEventListener('error', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('无法连接系统浏览器调试端口'));
+      });
+      ws.addEventListener('message', (event) => {
+        let message;
+        try {
+          const raw = typeof event.data === 'string'
+            ? event.data
+            : Buffer.from(event.data).toString('utf8');
+          message = JSON.parse(raw);
+        } catch (_) {
+          return;
+        }
+        if (!message || typeof message.id !== 'number') return;
+        const waiter = this.pending.get(message.id);
+        if (!waiter) return;
+        this.pending.delete(message.id);
+        clearTimeout(waiter.timer);
+        if (message.error) waiter.reject(new Error(message.error.message || 'CDP 调用失败'));
+        else waiter.resolve(message.result || {});
+      });
+      ws.addEventListener('close', () => {
+        this.closed = true;
+        for (const waiter of this.pending.values()) {
+          clearTimeout(waiter.timer);
+          waiter.reject(new Error('系统浏览器已关闭'));
+        }
+        this.pending.clear();
+      });
+    });
+  }
+
+  send(method, params = {}, timeoutMs = CONNECT_TIMEOUT_MS) {
+    if (this.closed || !this.ws || this.ws.readyState !== 1) {
+      return Promise.reject(new Error('系统浏览器调试连接已关闭'));
+    }
+    const id = ++this.nextId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('系统浏览器响应超时：' + method));
+      }, timeoutMs);
+      unrefTimer(timer);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  close() {
+    this.closed = true;
+    for (const waiter of this.pending.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('调试连接已关闭'));
+    }
+    this.pending.clear();
+    try { if (this.ws) this.ws.close(); } catch (_) { /* ignore */ }
+    this.ws = null;
+  }
+}
+
+async function waitForDevtools(port, child, timeoutMs = START_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = '';
+  while (Date.now() < deadline) {
+    if (child && child.exitCode !== null) {
+      throw new Error('系统浏览器启动后立即退出，请确认本机 Chrome / Edge 可以正常打开');
+    }
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      unrefTimer(timer);
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: controller.signal });
+        if (res.ok) {
+          const info = await res.json();
+          if (info && info.webSocketDebuggerUrl) return String(info.webSocketDebuggerUrl);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      lastError = err && err.message ? err.message : String(err);
+    }
+    await delay(200);
+  }
+  throw new Error('等待系统浏览器启动超时' + (lastError ? '：' + lastError : ''));
+}
+
+function externalProfileDir(dataDir, vendorId) {
+  return path.join(String(dataDir || ''), 'web-login-browser', String(vendorId || 'gpt'));
+}
+
+function clearExternalProfile(dataDir, vendorId) {
+  if (!dataDir) return;
+  try {
+    fs.rmSync(externalProfileDir(dataDir, vendorId), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch (_) { /* browser may still be releasing files; next login clears stale profile if needed */ }
+}
+
+class ExternalLoginSession {
+  constructor(options = {}) {
+    this.vendor = options.vendor;
+    this.vendorId = String(this.vendor && this.vendor.id ? this.vendor.id : 'gpt');
+    this.loginUrl = String(options.loginUrl || (this.vendor && this.vendor.loginUrl) || '');
+    this.dataDir = String(options.dataDir || '');
+    this.browserPath = String(options.browserPath || '');
+    this.browserName = String(options.browserName || '系统浏览器');
+    this.proxyUrl = String(options.proxyUrl || '').trim();
+    this.pollInterval = Number.isInteger(options.pollInterval) && options.pollInterval >= 200 ? options.pollInterval : 1000;
+    this.onCookies = typeof options.onCookies === 'function' ? options.onCookies : async () => false;
+    this.onError = typeof options.onError === 'function' ? options.onError : () => {};
+    this.onClose = typeof options.onClose === 'function' ? options.onClose : null;
+    this.child = null;
+    this.cdp = null;
+    this.timer = null;
+    this.running = false;
+    this.polling = false;
+    this.closing = false;
+    this.finalized = false;
+    this.closedNotified = false;
+    this.pollErrorReported = false;
+    this.closePromise = null;
+    this.closeResolve = null;
+    this.port = 0;
+    this.profileDir = '';
+  }
+
+  async start() {
+    if (!this.browserPath) throw new Error('没有可用的系统浏览器路径');
+    if (!this.dataDir) throw new Error('Jimi 数据目录不可用');
+    this.profileDir = externalProfileDir(this.dataDir, this.vendorId);
+    fs.mkdirSync(this.profileDir, { recursive: true });
+    this.port = await getFreePort();
+    const args = [
+      `--user-data-dir=${this.profileDir}`,
+      `--remote-debugging-port=${this.port}`,
+      '--remote-allow-origins=*',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-background-mode',
+      '--window-size=1180,820',
+      '--new-window',
+    ];
+    // 外部 Chrome / Edge 是独立进程，不会继承 Jimi 的 Node 代理或隐藏窗口代理；
+    // VPN 开启系统代理时它原本可用，但 iKuuuVPN 这类只开本地端口的场景必须显式指定。
+    if (this.proxyUrl) args.push(`--proxy-server=${this.proxyUrl}`);
+    args.push(this.loginUrl);
+    this.child = spawn(this.browserPath, args, { stdio: 'ignore', windowsHide: false });
+    this.child.once('error', (err) => {
+      if (!this.finalized) this._safeError(err);
+    });
+    this.child.once('exit', () => {
+      this.running = false;
+      this._stopPolling();
+      this._finalize();
+    });
+
+    let wsUrl;
+    try {
+      wsUrl = await waitForDevtools(this.port, this.child, START_TIMEOUT_MS);
+    } catch (err) {
+      await this.close();
+      throw err;
+    }
+    if (this.closing || this.finalized) throw new Error('系统浏览器登录会话已关闭');
+    this.cdp = new CdpClient(wsUrl);
+    await this.cdp.connect();
+    this.running = true;
+    this.timer = setInterval(() => { this._poll().catch(() => {}); }, this.pollInterval);
+    unrefTimer(this.timer);
+    const initial = setTimeout(() => { this._poll().catch(() => {}); }, 500);
+    unrefTimer(initial);
+  }
+
+  _stopPolling() {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  _safeError(err) {
+    try { this.onError(err); } catch (_) { /* ignore */ }
+  }
+
+  async _poll() {
+    if (!this.running || this.polling || this.closing || this.finalized || !this.cdp) return;
+    this.polling = true;
+    try {
+      const result = await this.cdp.send('Storage.getCookies');
+      const all = result && Array.isArray(result.cookies) ? result.cookies : [];
+      const relevant = filterCookiesForVendor(all, this.vendor);
+      if (!hasLoginCookie(relevant, this.vendor)) return;
+      let accepted = false;
+      try {
+        accepted = Boolean(await this.onCookies(relevant));
+      } catch (err) {
+        this._safeError(err);
+        return;
+      }
+      if (accepted && this.running && !this.closing) {
+        this.running = false;
+        this._stopPolling();
+        await this.close();
+      }
+    } catch (err) {
+      if (this.running && !this.closing && !this.pollErrorReported) {
+        this.pollErrorReported = true;
+        this._safeError(err);
+      }
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  async focus() {
+    if (!this.running || !this.cdp) return;
+    try {
+      const targets = await this.cdp.send('Target.getTargets');
+      const page = (targets.targetInfos || []).find((item) => item.type === 'page');
+      if (page) await this.cdp.send('Target.activateTarget', { targetId: page.targetId });
+    } catch (_) { /* ignore */ }
+  }
+
+  _finalize() {
+    if (this.finalized) return;
+    this.finalized = true;
+    this.running = false;
+    this._stopPolling();
+    if (this.cdp) {
+      try { this.cdp.close(); } catch (_) { /* ignore */ }
+      this.cdp = null;
+    }
+    if (this.closeResolve) {
+      const resolve = this.closeResolve;
+      this.closeResolve = null;
+      resolve();
+    }
+    if (!this.closedNotified) {
+      this.closedNotified = true;
+      if (typeof this.onClose === 'function') {
+        try { this.onClose(); } catch (_) { /* ignore */ }
+      }
+    }
+  }
+
+  close() {
+    if (this.closePromise) return this.closePromise;
+    if (this.finalized) {
+      this.closePromise = Promise.resolve();
+      return this.closePromise;
+    }
+    this.closing = true;
+    this.running = false;
+    this._stopPolling();
+    this.closePromise = new Promise((resolve) => {
+      this.closeResolve = resolve;
+      const child = this.child;
+      if (!child || child.exitCode !== null) {
+        const timer = setTimeout(() => this._finalize(), 0);
+        unrefTimer(timer);
+        return;
+      }
+      if (this.cdp) {
+        this.cdp.send('Browser.close', {}, 1000).catch(() => {});
+      }
+      const killTimer = setTimeout(() => {
+        if (child.exitCode === null) {
+          try { child.kill(); } catch (_) { /* ignore */ }
+        }
+        const finalTimer = setTimeout(() => this._finalize(), 600);
+        unrefTimer(finalTimer);
+      }, 1500);
+      unrefTimer(killTimer);
+    });
+    return this.closePromise;
+  }
+}
+
+module.exports = {
+  ExternalLoginSession,
+  CdpClient,
+  browserCandidates,
+  findSupportedBrowser,
+  filterCookiesForVendor,
+  hasLoginCookie,
+  toElectronCookie,
+  mapSameSite,
+  externalProfileDir,
+  clearExternalProfile,
+};
