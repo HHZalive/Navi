@@ -120,7 +120,7 @@
     var id = s.provider || 'deepseek';
     var item = catalogItem(id);
     var p = (s.providers || {})[id] || {};
-    var needsKey = item.kind === 'api';
+    var needsKey = item.kind === 'api' && !item.keyOptional;
     var isWeb = item.kind === 'web';
     var webProvider = isWeb && p.web && p.web.provider ? p.web.provider : 'deepseek';
     var webVendor = isWeb ? webVendorById(webProvider) : null;

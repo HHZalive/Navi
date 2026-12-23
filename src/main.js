@@ -1843,7 +1843,7 @@ async function startTurnReady(text, explicitPaths = []) {
   if (!providerConfig.model) {
     return { ok: false, error: `请先打开设置，选择或填写 ${provider.name} 的模型。` };
   }
-  if (provider.kind === 'api' && !store.getApiKey(providerId)) {
+  if (provider.kind === 'api' && !provider.keyOptional && !store.getApiKey(providerId)) {
     return { ok: false, error: `请先打开设置，为 ${provider.name} 填写 API Key。` };
   }
 
@@ -2262,7 +2262,7 @@ async function handleTestProvider(draft) {
       if (!isValidHttpUrl(p.baseUrl)) return { ok: false, message: '接口地址需要以 http:// 或 https:// 开头。' };
     }
     if (!p.model) return { ok: false, message: '请先填写模型名称，或点击“获取模型”。' };
-    if (item.kind === 'api' && !p.apiKey) {
+    if (item.kind === 'api' && !item.keyOptional && !p.apiKey) {
       return { ok: false, message: `请填写 ${item.name} 的 API Key。` };
     }
     const result = await testChat({
@@ -2302,7 +2302,7 @@ async function handleListModels(draft) {
     if (!p.baseUrl) return { ok: false, error: '请先填写接口地址。' };
     if (!isValidHttpUrl(p.baseUrl)) return { ok: false, error: '接口地址需要以 http:// 或 https:// 开头。' };
   }
-  if (item.kind === 'api' && !p.apiKey) {
+  if (item.kind === 'api' && !item.keyOptional && !p.apiKey) {
     return { ok: false, error: '请先填写 API Key（或确认已保存 Key）。' };
   }
   const controller = new AbortController();

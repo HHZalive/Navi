@@ -319,7 +319,7 @@ function buildThinkingPayload(providerId, thinking, model = '', localOptions = n
     return payload;
   }
 
-  if (id === 'minimax') {
+  if (id === 'minimax' || id === 'custom') {
     return payload;
   }
 

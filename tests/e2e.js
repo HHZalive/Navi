@@ -5,7 +5,7 @@
  *
  * 覆盖：
  *  1. 主界面：Jimi 胶囊框、旧配置迁移、模型/思考强度/权限快捷选项
- *  2. 设置：10 个 AI 来源、DeepSeek 直连配置、Key 加密、思考强度、权限模式
+ *  2. 设置：11 个 AI 来源、DeepSeek 直连配置、Key 加密、思考强度、权限模式
  *  3. API 对话：流式输出、上下文、取消、401 错误、快捷选项对请求的影响
  *  4. 本地模型（多部署渠道与推理参数）、云端来源（Kimi）与各来源思考强度参数映射
  *  5. 桌面行为：关闭隐藏、位置锚点、启动器命名管道桥接协议
@@ -26,7 +26,7 @@ const ROOT = path.resolve(__dirname, '..');
 const TMP_ROOT = path.join(ROOT, '.tmp-test-data', 'e2e');
 const SHOTS = path.join(TMP_ROOT, 'shots');
 const { buildThinkingPayload } = require(path.join(ROOT, 'src', 'lib', 'openai.js'));
-const { PROVIDER_CATALOG, SYSTEM_PROMPT, LEGACY_SYSTEM_PROMPTS } = require(path.join(ROOT, 'src', 'lib', 'catalog.js'));
+const { PROVIDER_CATALOG, PROVIDER_MAP, SYSTEM_PROMPT, LEGACY_SYSTEM_PROMPTS } = require(path.join(ROOT, 'src', 'lib', 'catalog.js'));
 
 let passed = 0;
 let failed = 0;
@@ -473,7 +473,7 @@ async function testMainUiAndQuickOptions() {
   check(!('workspaces' in state0.settings) && !('activeWorkspaceId' in state0.settings), '已移除“常用文件夹”与“当前工作区”字段');
   check(Array.isArray(state0.permissionOptions) && state0.permissionOptions.map((x) => x.label).join('|') === '完全开放|限制区域|仅限聊天', '权限选项为 完全开放 / 限制区域 / 仅限聊天');
   check(SYSTEM_PROMPT.includes('不主动限制') && !SYSTEM_PROMPT.includes('350 字') && !SYSTEM_PROMPT.includes('无法直接修改'), '默认提示词不设篇幅、话题或工作区能力限制');
-  check(state0.catalog.map((x) => x.id).join(',') === 'deepseek,zhipu,kimi,openai,gemini,claude,qwen,minimax,local,web', 'AI 来源为 DeepSeek、GLM、Kimi、GPT、Gemini、Claude、Qwen、MiniMax、本地模型、多渠道网页账号额度 共 10 个');
+  check(state0.catalog.map((x) => x.id).join(',') === 'deepseek,zhipu,kimi,openai,gemini,claude,qwen,minimax,custom,local,web', 'AI 来源为 DeepSeek、GLM、Kimi、GPT、Gemini、Claude、Qwen、MiniMax、自定义 API、本地模型、多渠道网页账号额度 共 11 个');
   const migratedProviders = state0.settings.providers;
   check(migratedProviders.deepseek && migratedProviders.deepseek.model === 'deepseek-flash', '旧版 DeepSeek 别名（deepseek-chat）升级后迁移为 deepseek-flash');
   check(migratedProviders.zhipu && migratedProviders.zhipu.model === 'glm-4.7-flash', '旧配置中保留的 GLM 模型在升级后继续沿用');
@@ -639,9 +639,9 @@ async function testSettingsAndApi(mock) {
   const categoryTabs = await settings.locator('.provider-tab').evaluateAll((nodes) => nodes.map((n) => ({ id: n.dataset.category, label: n.querySelector('strong').textContent })));
   check(categoryTabs.map((t) => t.id).join(',') === 'api,local,web' && categoryTabs.map((t) => t.label).join('|') === 'API|本地|网页', 'AI 来源收纳为 API / 本地 / 网页 三个类别');
   const tiles = await settings.locator('.provider-tile').evaluateAll((nodes) => nodes.map((n) => ({ id: n.dataset.provider, name: n.querySelector('.tile-name').textContent, checked: n.getAttribute('aria-checked') === 'true' })));
-  check(tiles.length === 8, 'API 类别默认列出 8 个云端来源');
-  check(tiles.map((t) => t.id).join(',') === 'deepseek,zhipu,kimi,openai,gemini,claude,qwen,minimax', 'API 来源顺序：DeepSeek、GLM、Kimi、GPT、Gemini、Claude、Qwen、MiniMax');
-  check(tiles.map((t) => t.name).join('|') === 'DeepSeek 官方|智谱 GLM|Kimi|GPT（OpenAI）|Gemini|Claude|通义千问 Qwen|MiniMax', '来源名称显示正确');
+  check(tiles.length === 9, 'API 类别默认列出 9 个来源（8 个云端来源 + 自定义 API）');
+  check(tiles.map((t) => t.id).join(',') === 'deepseek,zhipu,kimi,openai,gemini,claude,qwen,minimax,custom', 'API 来源顺序：DeepSeek、GLM、Kimi、GPT、Gemini、Claude、Qwen、MiniMax、自定义 API');
+  check(tiles.map((t) => t.name).join('|') === 'DeepSeek 官方|智谱 GLM|Kimi|GPT（OpenAI）|Gemini|Claude|通义千问 Qwen|MiniMax|自定义 API', '来源名称显示正确');
   check(!tiles.some((t) => /harness|dsh|siliconflow|ollama|lmstudio/i.test(t.id + t.name)), '不再出现 DeepSeek Harness、硅基流动、Ollama、LM Studio');
   check(tiles.find((t) => t.id === 'deepseek').checked, '默认选中 DeepSeek 官方直连');
   await settings.click('.provider-tab[data-category="local"]');
@@ -1086,10 +1086,11 @@ async function testLocalLlamaCpp(mock) {
   check(Object.keys(buildThinkingPayload('openai', 'high', 'gpt-4.1-mini')).length === 0, 'GPT 普通模型不发送 reasoning_effort');
   check(buildThinkingPayload('openai', 'high', 'o4-mini').reasoning_effort === 'high', 'GPT 推理模型（o 系列）发送 reasoning_effort');
   check(Object.keys(buildThinkingPayload('minimax', 'high', 'MiniMax-M3')).length === 0, 'MiniMax 不发送不兼容的通用思考参数');
+  check(Object.keys(buildThinkingPayload('custom', 'high')).length === 0 && PROVIDER_MAP.custom && PROVIDER_MAP.custom.keyOptional === true, '自定义 API 不附加厂商专属思考参数，API Key 可选');
   const lc = buildThinkingPayload('local', 'high');
   check(lc.reasoning_effort === 'high' && lc.chat_template_kwargs.enable_thinking === true && lc.chat_template_kwargs.thinking_budget === 8192, '本地模型同时传 reasoning_effort 与 chat_template_kwargs');
   check(Object.keys(buildThinkingPayload('local', 'high', 'x', { sendThinking: false })).length === 0, '本地模型可关闭思考强度参数');
-  check(PROVIDER_CATALOG.length === 10 && PROVIDER_CATALOG[8].id === 'local' && PROVIDER_CATALOG[8].defaults.baseUrl === 'http://127.0.0.1:8080/v1' && PROVIDER_CATALOG[9].id === 'web', '本地模型默认部署渠道仍为 llama.cpp，新增来源位于末尾且不改变原索引');
+  check(PROVIDER_CATALOG.length === 11 && PROVIDER_CATALOG[8].id === 'custom' && PROVIDER_CATALOG[9].id === 'local' && PROVIDER_CATALOG[9].defaults.baseUrl === 'http://127.0.0.1:8080/v1' && PROVIDER_CATALOG[10].id === 'web', '自定义 API 位于 API 末尾，本地模型与网页来源依次后移且默认配置不变');
 
   const dataDir = freshDir('local');
   const { app, page } = await launchApp(dataDir);

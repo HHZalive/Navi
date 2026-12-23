@@ -82,7 +82,7 @@ async function main() {
 
     const state0 = await app.evaluate(() => global.__daTest.getState());
     const ids = state0.catalog.map((item) => item.id);
-    check(state0.catalog.length === 10 && ids[9] === 'web' && ids[8] === 'local', '新增第 10 个来源 web，原有 8 个 API 与 local 的顺序不变');
+    check(state0.catalog.length === 11 && ids[10] === 'web' && ids[9] === 'local' && ids[8] === 'custom', '新增第 11 个来源 web，原有 8 个 API、自定义 API 与 local 的顺序不变');
     check(state0.settings.provider === 'deepseek' && state0.settings.providers.web.web.loggedIn === false, '默认 provider 仍为 DeepSeek，网页账号初始未登录');
     check(/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(state0.settings.providers.web.baseUrl), '启动后为本机反代分配 127.0.0.1 动态端口');
 

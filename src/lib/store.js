@@ -505,7 +505,7 @@ class Store {
     } else {
       if (!p.baseUrl) return { ok: false, error: `请填写 ${item.name} 的接口地址。` };
       if (!p.model) return { ok: false, error: `请填写 ${item.name} 的模型名称，或点击“获取模型”选择。` };
-      if (item.kind === 'api' && !p.apiKeyEnc) {
+      if (item.kind === 'api' && !item.keyOptional && !p.apiKeyEnc) {
         return { ok: false, error: `请填写 ${item.name} 的 API Key。` };
       }
     }

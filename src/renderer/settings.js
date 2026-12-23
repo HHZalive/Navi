@@ -171,7 +171,7 @@
     if (!draft.baseUrl) return '请填写接口地址 Base URL。';
     if (!/^https?:\/\/[^\s]+$/i.test(draft.baseUrl)) return '接口地址需要以 http:// 或 https:// 开头。';
     if (!draft.model) return '请填写模型名称，或点击“获取模型”选择。';
-    if (item.kind === 'api' && !draft.apiKey && (!draft.hasKey || draft.clearKey)) {
+    if (item.kind === 'api' && !item.keyOptional && !draft.apiKey && (!draft.hasKey || draft.clearKey)) {
       return '请填写 ' + item.name + ' 的 API Key。';
     }
     if (item.kind === 'local') {
@@ -196,6 +196,7 @@
     claude: 'CL',
     qwen: 'QW',
     minimax: 'MM',
+    custom: 'API',
     local: 'LM',
     web: 'WQ',
   };
@@ -473,6 +474,8 @@
     els.clearKey.checked = Boolean(d.clearKey);
     if (item.kind === 'local') {
       els.keyHint.textContent = '本地服务通常不需要 API Key；仅当服务端启用了鉴权（例如 llama-server --api-key，或局域网/远程代理）才填写。';
+    } else if (item.keyOptional) {
+      els.keyHint.textContent = 'API Key 可选：仅当接口需要鉴权时填写；使用系统加密后只保存在本机，并只会发送到上面的接口地址。';
     } else {
       els.keyHint.textContent = '密钥使用系统加密后仅保存在本机，只会发送到上面的接口地址。';
     }
@@ -638,7 +641,7 @@
     } else if (!d.baseUrl) {
       return setStatus('请先填写接口地址 Base URL。', 'error');
     }
-    if (item.kind === 'api' && !d.apiKey && (!d.hasKey || d.clearKey)) {
+    if (item.kind === 'api' && !item.keyOptional && !d.apiKey && (!d.hasKey || d.clearKey)) {
       return setStatus('请先填写 API Key，再获取模型列表。', 'error');
     }
     state.loadingModels = true;
