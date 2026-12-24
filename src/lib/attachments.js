@@ -7,7 +7,7 @@ const MAX_ATTACHMENTS = 8;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
 const MAX_TEXT_PER_FILE = 18000;
 const MAX_TEXT_TOTAL = 36000;
-const MAX_IMAGE_EDGE = 1600;
+const MAX_IMAGE_EDGE = 2000;
 const MAX_IMAGE_DATA_BYTES = 1900 * 1024;
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
@@ -75,10 +75,8 @@ function normalizePathList(rawList) {
   return out;
 }
 
-function imageToDataUrl(filePath, nativeImage, options = {}) {
+function nativeImageToDataUrl(img, options = {}) {
   try {
-    if (!nativeImage || !filePath) return null;
-    let img = nativeImage.createFromPath(filePath);
     if (!img || img.isEmpty()) return null;
     const size = img.getSize();
     const maxEdge = Number(options.maxEdge) || MAX_IMAGE_EDGE;
@@ -110,6 +108,39 @@ function imageToDataUrl(filePath, nativeImage, options = {}) {
       sentHeight: outSize.height,
       bytes: data.length,
     };
+  } catch (_) {
+    return null;
+  }
+}
+
+function imageToDataUrl(filePath, nativeImage, options = {}) {
+  try {
+    if (!nativeImage || !filePath) return null;
+    const img = nativeImage.createFromPath(filePath);
+    return nativeImageToDataUrl(img, options);
+  } catch (_) {
+    return null;
+  }
+}
+
+function cropImageToDataUrl(filePath, rect, nativeImage, options = {}) {
+  try {
+    if (!nativeImage || !filePath || !rect) return null;
+    const img = nativeImage.createFromPath(filePath);
+    if (!img || img.isEmpty()) return null;
+    const size = img.getSize();
+    const rx = Math.round(Number(rect.x));
+    const ry = Math.round(Number(rect.y));
+    const rw = Math.round(Number(rect.width));
+    const rh = Math.round(Number(rect.height));
+    if (![rx, ry, rw, rh].every(Number.isFinite) || rw < 2 || rh < 2) return null;
+    const x = Math.max(0, Math.min(size.width - 1, rx));
+    const y = Math.max(0, Math.min(size.height - 1, ry));
+    const width = Math.min(size.width - x, rw);
+    const height = Math.min(size.height - y, rh);
+    if (width < 2 || height < 2) return null;
+    const cropped = img.crop({ x, y, width, height });
+    return nativeImageToDataUrl(cropped, options);
   } catch (_) {
     return null;
   }
@@ -404,6 +435,8 @@ module.exports = {
   inspectFiles,
   buildAttachmentPayload,
   imageToDataUrl,
+  nativeImageToDataUrl,
+  cropImageToDataUrl,
   findMentionedFiles,
   listDirectoryNames,
   formatSize,

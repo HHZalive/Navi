@@ -468,9 +468,28 @@ while ($running) {
         $shot = Take-FullScreenshot
         $script:stored = New-Object System.Collections.ArrayList
         $script:jsonElements = New-Object System.Collections.ArrayList
-        $fgTitle = ''
-        try { $fgTitle = [NaviInput]::ForegroundTitle() } catch { }
-        $resp = @{ ok = $true; path = $shot.path; width = $shot.width; height = $shot.height; virtualX = $shot.screenX; virtualY = $shot.screenY; screenCount = $shot.screens; foreground = @{ title = $fgTitle; processName = '' } }
+        $fgObj = @{ title = ''; processName = ''; x = 0; y = 0; width = 0; height = 0 }
+        try {
+          $fg = [NaviInput]::ForegroundWindowInfo()
+          if ($null -eq $fg) {
+            # ForegroundWindowInfo excludes Navi; if Navi was foreground, pick the foreground non-Navi window.
+            foreach ($w in [NaviInput]::ListWindows($true)) {
+              if ([bool]$w.Foreground -and [string]$w.ProcessName -ne 'Navi') { $fg = $w; break }
+            }
+          }
+          if ($null -eq $fg) { $fg = Resolve-Window $null $null $false }
+          if ($null -ne $fg) {
+            $fgObj = @{
+              title = [string]$fg.Title
+              processName = [string]$fg.ProcessName
+              x = [int]$fg.X
+              y = [int]$fg.Y
+              width = [int]$fg.Width
+              height = [int]$fg.Height
+            }
+          }
+        } catch { }
+        $resp = @{ ok = $true; path = $shot.path; width = $shot.width; height = $shot.height; virtualX = $shot.screenX; virtualY = $shot.screenY; screenCount = $shot.screens; foreground = $fgObj }
       }
       'launch' {
         $target = [string](Get-Arg $req 'target' '')

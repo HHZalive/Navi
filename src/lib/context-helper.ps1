@@ -277,6 +277,12 @@ public class NaviWin {
     screenshotPath = $(if ($shotOk) { $OutPath } else { '' })
     width = $w
     height = $h
+    virtualX = [int]$vr.x
+    virtualY = [int]$vr.y
+    windowX = [int]$target.left
+    windowY = [int]$target.top
+    windowWidth = [int]$target.width
+    windowHeight = [int]$target.height
     screenCount = $screenCount
     screenshotScope = $(if ($shotOk) { 'all-screens' } else { '' })
     method = $(if ($target.desktop) { 'screenshot' } elseif ($ocrUsed) { 'ocr' } elseif ($text) { 'uia-text' } else { 'screenshot' })

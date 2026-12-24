@@ -24,7 +24,7 @@ Preview: [CMD Monochrome](docs/themes/cmd-main.png) · [DOS Blue](docs/themes/do
 
 ## Download and Launch
 
-Download `Navi-1.0.3-win32-x64.zip` from [GitHub Releases](https://github.com/HHZalive/Navi/releases) and extract it:
+Download `Navi-1.0.4-win32-x64.zip` from [GitHub Releases](https://github.com/HHZalive/Navi/releases) and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".

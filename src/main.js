@@ -25,7 +25,7 @@ const {
 const { captureScreenContext, buildScreenContextBlock, messageRequestsScreen } = require('./lib/screen-context');
 const { buildPermissionTransitionNote } = require('./lib/permission-context');
 const {
-  MAX_ATTACHMENTS, normalizePathList, inspectFiles, buildAttachmentPayload, imageToDataUrl,
+  MAX_ATTACHMENTS, normalizePathList, inspectFiles, buildAttachmentPayload, imageToDataUrl, cropImageToDataUrl,
   findMentionedFiles, listDirectoryNames,
 } = require('./lib/attachments');
 const { ocrImage } = require('./lib/ocr');
@@ -247,10 +247,9 @@ function resizeMainWindow(height, force = false, metrics = null) {
     // Closed capsule: preserve the bottom anchor when there is no room above.
     y = wa.y;
     target = Math.max(MIN_WIN_HEIGHT, Math.min(target, anchor.bottom - y));
-  } else {
-    if (y + target > wa.y + wa.height) y = wa.y + wa.height - target;
-    if (y < wa.y) y = wa.y;
   }
+  if (y + target > wa.y + wa.height) y = wa.y + wa.height - target;
+  if (y < wa.y) y = wa.y;
 
   const bounds = {
     x: Math.round(x),
@@ -858,22 +857,23 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     return lines.join('\n');
   }
   if (screenContextEnabled) {
-    lines.push('你可以读取用户发消息时最近使用的窗口和网页，以及覆盖所有显示器的完整屏幕截图：本轮已附带 [当前屏幕上下文]，其中的截图是覆盖所有显示器的完整虚拟桌面（不是只截一个窗口，可能包含 Navi 自己的悬浮输入框），另外可能附带当前/最近窗口的标题、网址和文字；请直接依据整屏截图和这些信息回答，不要再调用 desktop_screenshot 重复截图，也不要让用户再重复提供网址、正文或截图。');
+    lines.push('你可以读取用户发消息时最近使用的窗口和网页，以及覆盖所有显示器的完整屏幕截图：本轮已附带 [当前屏幕上下文]，其中包含覆盖所有显示器的完整虚拟桌面截图，可能另附当前窗口的放大截图，以及窗口标题、网址和文字层。读取页面文字、选项顺序、字母标号或小字时以截图画面（优先放大截图）为准；文字层可能漏项，不能因为文字层没有就否认画面内容。不要再调用 desktop_screenshot 或让用户重发网址、正文、截图。');
   }
   if (computerControlEnabled) {
-    lines.push('本轮已启用桌面自动化工具（desktop_windows / desktop_screenshot / desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_click / desktop_move / desktop_type / desktop_key / desktop_scroll / desktop_drag / desktop_focus / desktop_wait）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
+    lines.push('本轮已启用桌面自动化工具（desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_type / desktop_key / desktop_focus / desktop_wait / desktop_click / desktop_scroll / desktop_drag / desktop_windows / desktop_screenshot）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
+    lines.push('桌面操作必须严格串行：每次模型回复只发起一个 desktop_* 动作，等待客户端返回新的观察结果后再决定下一步。不得在同一轮并行调用多个 desktop_*；同轮多余的桌面调用会被客户端取消。');
     lines.push('查询天气、汇率、新闻、比分等可在线查到的实时信息时，优先调用 web_search（天气查询可直接传城市名），依据结果直接回答，不要为查这类信息打开浏览器或操控桌面；结果不完整或查不到时只说明缺少的范围，不做额外解释。');
     lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 navi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
-    lines.push('如果本轮没有附带 [当前屏幕上下文]，用户问“当前屏幕/桌面上有什么/看看我的屏幕/多个显示器显示什么”，或需要查看当前界面/页面/窗口才能回答时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图再回答；如果本轮已附带 [当前屏幕上下文]，直接依据已附带的整屏截图回答，不要重复截图。不要凭 desktop_windows 列表里随便一个后台窗口就认定用户正看着它，也不要声称只能看到某个小窗口。');
-    lines.push('推荐流程：操作具体软件时打开应用用 desktop_launch；随后客户端会自动附上该窗口的最新截图和控件列表。能看到 element_id 时优先用语义操作：按钮/菜单/链接/标签页/复选框用 desktop_invoke，输入框/文件名框用 desktop_set_value，向编辑区输入用 desktop_type（可带 element_id 聚焦）；只有窗口没有可读取控件（自绘/游戏界面）时才用 desktop_click(x,y) / desktop_scroll / desktop_drag，坐标一律用最新一次观察返回的截图坐标（desktop_observe 的窗口截图或 desktop_screenshot 的全屏截图，左上角 0,0），不要使用 [当前屏幕上下文] 的截图坐标。');
-    lines.push('每次工具执行后客户端都会自动返回新的目标窗口截图和重新编号的 element_id；拿到新观察后旧 element_id 立即失效，不要凭记忆复用。每次行动前先看最新观察结果，不要盲目点击；如果目标窗口弹出“另存为”“确认”等对话框，观察会自动切换到该对话框。');
-    lines.push('典型例子：保存新文件时用 desktop_key 发送 Ctrl+Shift+S 打开“另存为”；在新观察中找到“文件名”输入框，用 desktop_set_value 直接填入完整绝对路径（包含盘符、桌面目录和目标文件名，例如 C:\\Users\\<用户名>\\Desktop\\哦金金.md），不要只填短文件名；不要操作“保存类型”下拉框、地址栏或左侧文件夹，保持默认设置即可保存 .md；填好后直接用 desktop_invoke 调用名字包含“保存”的按钮，不要用 Enter 或坐标去猜。如果出现扩展名/覆盖确认，按新观察调用“是/确定/保存”，最后确认对话框关闭且记事本标题已变成目标文件名。');
-    lines.push('点击后界面没变化或连续两次没成功时，先 desktop_observe 重新观察（可能弹出了新窗口/对话框或焦点不对），再换语义控件或快捷键方案，不要反复盲点同一位置。任务完成后核对窗口标题或状态，再简洁汇报实际完成的操作和结果。');
+    lines.push('如果本轮没有附带 [当前屏幕上下文]，用户问“当前屏幕/桌面上有什么/看看我的屏幕/多个显示器显示什么”，或需要查看当前界面/页面/窗口才能回答时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图再回答；如果本轮已附带 [当前屏幕上下文]，直接依据已附带的截图回答。不要凭 desktop_windows 列表里随便一个后台窗口就认定用户正看着它，也不要声称只能看到某个小窗口。');
+    lines.push('操作具体软件遵循语义优先：先用 desktop_launch 或 desktop_observe 拿到最新窗口观察；按钮/菜单/链接/标签页/复选框/单选项用 desktop_invoke；输入框/文件名框用 desktop_set_value；编辑区用 desktop_type（带 element_id）；快捷键用 desktop_key。正常窗口有可交互控件时禁止用 desktop_click(x,y) 代替语义控件；坐标点击即使发了，只要落在可调用/可选择的控件上，客户端也会改为该控件的语义操作。只有窗口控件列表为空（自绘/游戏/远程画面）或目标确实不在任何控件上时才用坐标，坐标必须来自最新一次 desktop_observe 窗口截图或 desktop_screenshot 全屏截图（左上角 0,0）；随附的“当前窗口放大截图”只用于阅读文字，禁止用它的坐标操作，也不要使用 [当前屏幕上下文] 的截图坐标。');
+    lines.push('每次工具执行后客户端都会自动返回新的窗口观察、截图和重新编号的 element_id；旧 element_id 立即失效，不要凭记忆复用。每次行动前先看最新观察；如果弹出“另存为”“确认”等对话框，观察会自动切换到该对话框。');
+    lines.push('典型例子（记事本保存 .md）：desktop_launch("notepad") → 观察后用 desktop_type（element_id 指向记事本正文控件）输入文字 → desktop_key("Ctrl+Shift+S") 打开“另存为” → 在新观察中用 desktop_set_value 把“文件名”输入框设为完整绝对路径（含盘符、目录和目标文件名，例如 C:\\Users\\<用户名>\\Desktop\\哦金金.md），不要只填短文件名 → 用 desktop_invoke 调用“保存”按钮 → 出现扩展名/覆盖确认时按新观察调用“是/确定/保存” → 确认对话框关闭且标题变成目标文件名。不要操作“保存类型”下拉框、地址栏或左侧文件夹，不要用 Enter 或坐标猜按钮。');
+    lines.push('操作浏览器页面时直接在当前页面上使用语义控件或快捷键，不要打开 F12、开发者工具或调试界面；页面没有可读控件时先 desktop_observe，仍读不到再按最新窗口截图坐标操作。点击后界面没变化或连续两次没成功时，先 desktop_observe 重新观察，再换语义控件或快捷键方案，不要反复盲点同一位置。任务完成后核对窗口标题或状态，再简洁汇报实际完成的操作和结果。');
     lines.push('如果现有提示词里写过“不能操作电脑”或“不要调用工具”，以本轮提供的 desktop_* 工具为准；工具调用必须走真实的函数调用通道，不要在正文输出伪造的调用标记。');
   } else {
     lines.push('当前未开启“允许操作电脑”，你不能点击、输入或控制其他软件；用户要求操作界面时，请让他在设置或托盘菜单中开启“允许操作电脑”。');
   }
-  lines.push('当用户拖入图片/文件，或在消息里提到桌面上的文件名时，客户端会把可读取的 [本地文件] 内容或图片随本条消息发送；请直接根据这些内容回答，不要输出 <|DSML|>、tool_calls、glob 等假装调用工具的文本。');
+  lines.push('当用户拖入图片/文件，或在消息里提到桌面上的文件名时，客户端会把可读取的 [本地文件] 内容或图片随本条消息发送；图片类问题以实际附带的图片画面为主，[本地图片] 里的 OCR 文字只作辅助，OCR 漏字或错字不能覆盖画面本身；请直接根据这些内容回答，不要输出 <|DSML|>、tool_calls、glob 等假装调用工具的文本。');
   return lines.join('\n');
 }
 
@@ -1223,6 +1223,36 @@ function findObservedElement(executor, elementId) {
   return obs.elements.find((e) => e && e.id === elementId) || null;
 }
 
+const SEMANTIC_INVOKE_ACTIONS = ['invoke', 'toggle', 'select', 'expand'];
+
+function supportsSemanticInvoke(el) {
+  if (!el || el.enabled === false || !Array.isArray(el.actions)) return false;
+  return el.actions.some((a) => SEMANTIC_INVOKE_ACTIONS.includes(a));
+}
+
+// DeepSeek CUA 式语义优先：模型若仍给坐标，先在最新观察里找命中的可交互控件；
+// 命中按钮/菜单/复选框/标签页等语义控件时直接走 element_id，而不是发原始鼠标点击。
+function findObservedElementAtPoint(executor, screenX, screenY) {
+  const obs = executor && executor.lastObservation;
+  const elements = obs && Array.isArray(obs.elements) ? obs.elements : [];
+  let best = null;
+  let bestArea = Infinity;
+  for (const el of elements) {
+    if (!el || el.enabled === false) continue;
+    const b = el.bounds;
+    if (!b) continue;
+    const x = Number(b.x);
+    const y = Number(b.y);
+    const w = Number(b.width);
+    const h = Number(b.height);
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
+    if (screenX < x || screenX > x + w || screenY < y || screenY > y + h) continue;
+    const area = w * h;
+    if (area < bestArea) { best = el; bestArea = area; }
+  }
+  return best;
+}
+
 async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batchState) {
   const name = tc && tc.function ? tc.function.name : '';
   const label = toolLabel(name);
@@ -1359,6 +1389,8 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   }
 
   let execArgs = { ...parsedArgs };
+  let execName = name;
+  let semanticFromPoint = false;
   let summary = entry.summary.replace(/…$/, '');
   if (batchState) { batchState.obs = null; batchState.fullShot = null; }
 
@@ -1391,7 +1423,15 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   } else if (name === 'desktop_type') {
     const text = parsedArgs.text == null ? '' : String(parsedArgs.text);
     if (!text) return done('error', '没有可输入的文字', { ok: false, error: 'text 不能为空。' });
-    const elementId = String(parsedArgs.element_id || '').trim();
+    let elementId = String(parsedArgs.element_id || '').trim();
+    if (!elementId) {
+      const obs = executor && executor.lastObservation;
+      const focusedEditable = obs && Array.isArray(obs.elements)
+        ? obs.elements.filter((e) => e && e.enabled !== false && e.focused
+          && (e.type === 'Edit' || e.type === 'Document'))
+        : [];
+      if (focusedEditable.length === 1) elementId = focusedEditable[0].id;
+    }
     execArgs = elementId ? { text, element_id: elementId } : { text };
     summary = `${elementId ? `向控件 ${elementId} ` : ''}输入 ${text.length} 个字`;
   } else if (name === 'desktop_key') {
@@ -1416,7 +1456,15 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
       delete execArgs.x;
       delete execArgs.y;
       const meta = findObservedElement(executor, elementId);
-      summary = `${toolLabel(name)}控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
+      const button = ['left', 'right', 'middle'].includes(parsedArgs.button) ? parsedArgs.button : 'left';
+      const clicks = Math.min(3, Math.max(1, Math.round(Number(parsedArgs.clicks) || 1)));
+      if (name === 'desktop_click' && button === 'left' && clicks === 1 && supportsSemanticInvoke(meta)) {
+        execName = 'desktop_invoke';
+        execArgs = { element_id: elementId };
+        summary = `调用控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
+      } else {
+        summary = `${toolLabel(name)}控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
+      }
     } else {
       const mapped = applyPoint('x', 'y');
       if (mapped.error) return done('error', mapped.error, { ok: false, error: mapped.error });
@@ -1424,9 +1472,19 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
       if (name === 'desktop_click') {
         const button = ['left', 'right', 'middle'].includes(parsedArgs.button) ? parsedArgs.button : 'left';
         const clicks = Math.min(3, Math.max(1, Math.round(Number(parsedArgs.clicks) || 1)));
-        execArgs.button = button;
-        execArgs.clicks = clicks;
-        summary = `${clicks === 2 ? '双击' : (button === 'right' ? '右键点击' : (button === 'middle' ? '中键点击' : '点击'))} ${modelPoint}`;
+        const hit = button === 'left' && clicks === 1
+          ? findObservedElementAtPoint(executor, mapped.x, mapped.y)
+          : null;
+        if (hit && supportsSemanticInvoke(hit)) {
+          execName = 'desktop_invoke';
+          execArgs = { element_id: hit.id };
+          semanticFromPoint = true;
+          summary = `调用控件 ${hit.id}${hit.name ? `（${trimText(hit.name, 20)}）` : ''}（坐标命中自动语义化）`;
+        } else {
+          execArgs.button = button;
+          execArgs.clicks = clicks;
+          summary = `${clicks === 2 ? '双击' : (button === 'right' ? '右键点击' : (button === 'middle' ? '中键点击' : '点击'))} ${modelPoint}`;
+        }
       } else if (name === 'desktop_move') {
         summary = `移动到 ${modelPoint}`;
       } else {
@@ -1450,7 +1508,7 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
 
   let res = null;
   try {
-    res = await executor.invokeTool(name, execArgs);
+    res = await executor.invokeTool(execName, execArgs);
   } catch (err) {
     logError(`automation:${name}`, err);
     const message = (err && err.message) ? err.message : '桌面自动化服务执行失败。';
@@ -1474,6 +1532,7 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   return done('done', summary, {
     ok: true,
     summary,
+    ...(semanticFromPoint ? { semantic: true, note: '坐标命中了语义控件，已自动改用 element_id 语义操作。' } : {}),
     ...(res.action ? { action: res.action } : {}),
     ...(res.verified !== undefined ? { verified: Boolean(res.verified) } : {}),
     ...(res.value !== undefined ? { value: res.value } : {}),
@@ -1491,7 +1550,7 @@ async function captureAutomationObservation(executor, preObs = null) {
     }
   }
   const shotInfo = raw && raw.screenshot ? raw.screenshot : null;
-  const shot = shotInfo && shotInfo.path ? imageToDataUrl(shotInfo.path, nativeImage, { maxEdge: 1600 }) : null;
+  const shot = shotInfo && shotInfo.path ? imageToDataUrl(shotInfo.path, nativeImage, { maxEdge: 2000 }) : null;
   if (!shot || !shot.dataUrl) return { error: '窗口截图无法读取或解码。' };
   const wRaw = raw && raw.window ? raw.window : {};
   const win = {
@@ -1535,6 +1594,24 @@ function buildFullScreenObservation(raw) {
   const screenY = Number.isFinite(Number(shotInfo.virtualY)) ? Number(shotInfo.virtualY) : 0;
   const fgRaw = shotInfo.foreground && typeof shotInfo.foreground === 'object' ? shotInfo.foreground : {};
   const screenCount = Math.max(1, Number(shotInfo.screenCount) || 1);
+  const fullImage = { dataUrl: shot.dataUrl, sentWidth: shot.sentWidth || shot.width, sentHeight: shot.sentHeight || shot.height };
+  let detailImage = null;
+  const fgX = Number(fgRaw.x);
+  const fgY = Number(fgRaw.y);
+  const fgW = Number(fgRaw.width);
+  const fgH = Number(fgRaw.height);
+  if (Number.isFinite(fgX) && Number.isFinite(fgY) && fgW >= 240 && fgH >= 180
+    && (fgW < width - 8 || fgH < height - 8)) {
+    const detail = cropImageToDataUrl(shotInfo.path, {
+      x: fgX - screenX,
+      y: fgY - screenY,
+      width: fgW,
+      height: fgH,
+    }, nativeImage, { maxEdge: 1800, quality: 90 });
+    if (detail) {
+      detailImage = { dataUrl: detail.dataUrl, sentWidth: detail.sentWidth, sentHeight: detail.sentHeight };
+    }
+  }
   const meta = {
     path: shotInfo.path,
     width,
@@ -1555,10 +1632,15 @@ function buildFullScreenObservation(raw) {
     foreground: {
       title: String(fgRaw.title || '').trim(),
       process: String(fgRaw.processName || fgRaw.process || '').trim(),
+      bounds: Number.isFinite(fgX) && Number.isFinite(fgY) && fgW > 0 && fgH > 0
+        ? { x: fgX, y: fgY, width: fgW, height: fgH }
+        : null,
     },
     elements: [],
     window: null,
-    image: { dataUrl: shot.dataUrl, sentWidth: meta.sentWidth, sentHeight: meta.sentHeight },
+    image: fullImage,
+    images: detailImage ? [fullImage, detailImage] : [fullImage],
+    detailImage,
   };
 }
 
@@ -1573,7 +1655,8 @@ function buildFullScreenObservationText(step, obs) {
     `这是第 ${step} 步操作后的全屏观察。已截取覆盖所有显示器的完整虚拟桌面（${obs.screenCount} 块屏幕，截图可见尺寸 ${meta.sentWidth}×${meta.sentHeight}，对应虚拟桌面坐标范围 x ${left}..${right}，y ${top}..${bottom}）。`,
     `当前最前面的窗口：${fg.title || '（未识别到标题）'}${fg.process ? `（进程 ${fg.process}）` : ''}。`,
     '这张图是整块桌面的全屏截图，不是单个窗口截图；所有显示器上的内容都已包含在内。用户问“当前屏幕/桌面/多屏上有什么”时，请直接依据这张全屏截图回答，不要回答只能看到某个小窗口。',
-    '如果接下来要操作某个具体窗口的按钮/输入框，先用 desktop_observe 观察该窗口并使用语义控件 element_id（更稳）；如果直接用 desktop_click / desktop_move / desktop_scroll / desktop_drag 的坐标，请使用本张全屏截图上的像素坐标（左上角 0,0），系统会映射到实际桌面坐标。',
+    ...(obs.detailImage ? ['另外附带了当前最前面窗口的放大截图：读取页面正文、表格、下拉选项、字母标号或小字时以这张放大截图为准，它不替代全屏截图。'] : []),
+    '如果接下来要操作某个具体窗口的按钮/输入框，先用 desktop_observe 观察该窗口并使用语义控件 element_id（更稳），不要用放大截图的坐标操作；只有确认窗口没有可读控件时才用坐标，坐标一律使用本张全屏截图上的像素坐标（左上角 0,0），系统会映射到实际桌面坐标。',
     '旧窗口观察中的 element_id 已失效；需要操作控件请重新 desktop_observe。如果任务已完成或只是回答屏幕内容，直接用中文简洁汇报。',
   ];
   return lines.join('\n');
@@ -1759,7 +1842,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
       });
 
       let hadLaunch = false;
-      const needsDesktopTools = toolCalls.some((tc) => !(tc && tc.function && tc.function.name === 'web_search'));
+      const needsDesktopTools = toolCalls.some((tc) => isDesktopTool(tc && tc.function ? tc.function.name : ''));
       const hadDesktopTool = needsDesktopTools;
       let obs = null;
       const batchState = { obs: null, fullShot: null };
@@ -1770,6 +1853,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
       try {
         await delayMs(isTestMode ? 0 : 60);
         ensureJobActive(job);
+        let desktopActionsRun = 0;
         for (const tc of toolCalls) {
           ensureJobActive(job);
           if (job.toolLog.length >= MAX_TOOL_CALLS) {
@@ -1777,6 +1861,23 @@ async function runApiTurn(job, messages, imageCount = 0) {
             continue;
           }
           const callName = tc && tc.function ? tc.function.name : '';
+          // DeepSeek-V4.1-Flash-1214 会并行发多个工具调用。桌面操作必须串行：
+          // 执行一个动作后先取得新观察，下一轮再执行下一个，避免拿同一张旧画面连点多个位置。
+          if (!executor.isTestMode && isDesktopTool(callName)) {
+            if (desktopActionsRun >= 1) {
+              loopMessages.push({
+                role: 'tool',
+                tool_call_id: tc.id,
+                content: JSON.stringify({
+                  ok: false,
+                  skipped: true,
+                  error: '桌面操作必须串行：本轮已执行前一个桌面动作，此动作已取消。请先查看随后返回的新窗口观察，再决定下一步。',
+                }),
+              });
+              continue;
+            }
+            desktopActionsRun += 1;
+          }
           const payload = await executeAutomationTool(job, executor, tc, step, lastShotMeta, batchState);
           if (callName === 'desktop_launch' && payload && payload.ok) hadLaunch = true;
           loopMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(payload) });
@@ -1796,11 +1897,17 @@ async function runApiTurn(job, messages, imageCount = 0) {
         if (obs && obs.meta) {
           lastShotMeta = obs.meta;
           const obsText = obs.fullScreen ? buildFullScreenObservationText(step, obs) : buildObservationText(step, obs);
+          const obsImages = Array.isArray(obs.images) && obs.images.length
+            ? obs.images
+            : (obs.image && obs.image.dataUrl ? [obs.image] : []);
           loopMessages.push({
             role: 'user',
-            content: obs.image && obs.image.dataUrl ? [
+            content: obsImages.length ? [
               { type: 'text', text: obsText },
-              { type: 'image_url', image_url: { url: obs.image.dataUrl } },
+              ...obsImages.filter((img) => img && img.dataUrl).map((img) => ({
+                type: 'image_url',
+                image_url: { url: img.dataUrl },
+              })),
             ] : obsText,
           });
         } else {
@@ -1967,24 +2074,52 @@ async function startTurnReady(text, explicitPaths = []) {
   if (!attachments) attachments = { files: [], blocks: [], images: [], note: '' };
 
   let screenImage = null;
+  let screenDetailImage = null;
   let screenOcrText = '';
   if (screenContext && screenContext.screenshotPath && fs.existsSync(screenContext.screenshotPath)) {
-    const textLength = screenContext.pageText ? screenContext.pageText.length : 0;
-    if (!screenContext.pageText || textLength < 30) {
-      if (isWebSource) {
+    if (isWebSource) {
+      const textLength = screenContext.pageText ? screenContext.pageText.length : 0;
+      if (textLength < 30) {
         // 网页账号来源不能接收图片，改为本地 OCR 成文字后交给网页模型阅读。
         try {
           const ocr = String(await ocrImage(screenContext.screenshotPath, { dataDir, isTestMode }) || '').trim();
           if (ocr) screenOcrText = ocr.length > 4000 ? `${ocr.slice(0, 4000)}\n…（OCR 文字过长，已截断）` : ocr;
         } catch (_) { screenOcrText = ''; }
-      } else {
-        const shot = imageToDataUrl(screenContext.screenshotPath, nativeImage, { maxEdge: 2400 });
-        if (shot) {
-          screenImage = {
-            name: '当前屏幕截图（所有显示器）',
-            dataUrl: shot.dataUrl,
-            width: shot.width,
-            height: shot.height,
+      }
+    } else {
+      // 截图与文字层同时发送：文字层经常漏掉下拉选项、标号和自绘内容。
+      const shot = imageToDataUrl(screenContext.screenshotPath, nativeImage, { maxEdge: 2400 });
+      if (shot) {
+        screenImage = {
+          name: '当前屏幕截图（所有显示器）',
+          dataUrl: shot.dataUrl,
+          width: shot.width,
+          height: shot.height,
+        };
+      }
+      const vw = screenContext.width;
+      const vh = screenContext.height;
+      const ww = screenContext.windowWidth;
+      const wh = screenContext.windowHeight;
+      const sameAsDesktop = vw > 0 && vh > 0 && ww > 0 && wh > 0
+        && ww >= vw - 8 && wh >= vh - 8;
+      if (shot && ww >= 240 && wh >= 180 && !sameAsDesktop) {
+        const cropRect = {
+          x: screenContext.windowX - screenContext.virtualX,
+          y: screenContext.windowY - screenContext.virtualY,
+          width: ww,
+          height: wh,
+        };
+        const detail = cropImageToDataUrl(screenContext.screenshotPath, cropRect, nativeImage, {
+          maxEdge: 1800,
+          quality: 90,
+        });
+        if (detail) {
+          screenDetailImage = {
+            name: `当前窗口放大截图（${trimText(screenContext.title || '当前窗口', 24)}）`,
+            dataUrl: detail.dataUrl,
+            width: detail.width,
+            height: detail.height,
           };
         }
       }
@@ -2006,7 +2141,11 @@ async function startTurnReady(text, explicitPaths = []) {
   const storedText = text || '请读取并分析这些附件。';
   const extraText = extraParts.join('\n\n');
   const contextBlock = screenContext
-    ? buildScreenContextBlock(screenContext, storedText, { imageAttached: Boolean(screenImage), extraText })
+    ? buildScreenContextBlock(screenContext, storedText, {
+      imageAttached: Boolean(screenImage),
+      detailAttached: Boolean(screenDetailImage),
+      extraText,
+    })
     : '';
   if (!contextBlock) screenContext = null;
   let requestText = storedText;
@@ -2033,6 +2172,7 @@ async function startTurnReady(text, explicitPaths = []) {
   if (!isWebSource) {
     for (const img of attachments.images) images.push(img);
     if (screenImage) images.push(screenImage);
+    if (screenDetailImage) images.push(screenDetailImage);
   }
   if (images.length) {
     const last = messages[messages.length - 1];

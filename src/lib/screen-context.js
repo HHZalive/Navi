@@ -66,6 +66,12 @@ function normalizeContext(raw) {
     screenshotPath: typeof raw.screenshotPath === 'string' ? raw.screenshotPath : '',
     width: Number(raw.width) || 0,
     height: Number(raw.height) || 0,
+    virtualX: Number.isFinite(Number(raw.virtualX)) ? Number(raw.virtualX) : 0,
+    virtualY: Number.isFinite(Number(raw.virtualY)) ? Number(raw.virtualY) : 0,
+    windowX: Number.isFinite(Number(raw.windowX)) ? Number(raw.windowX) : 0,
+    windowY: Number.isFinite(Number(raw.windowY)) ? Number(raw.windowY) : 0,
+    windowWidth: Number(raw.windowWidth) || 0,
+    windowHeight: Number(raw.windowHeight) || 0,
     screenCount: Number(raw.screenCount) || 0,
     screenshotScope: typeof raw.screenshotScope === 'string' ? raw.screenshotScope : '',
     method: typeof raw.method === 'string' ? raw.method : '',
@@ -170,6 +176,9 @@ function buildScreenContextBlock(ctx, userText, options = {}) {
     lines.push(allScreens
       ? '全屏截图：已附带覆盖所有显示器的完整桌面截图（不只单个窗口），请直接查看整张截图里的桌面、窗口、图片和自绘界面；如果用户问“当前屏幕/桌面/我屏幕上有什么”，以这张全屏截图和上面的窗口信息为准，不要回答只能看到某个小窗口。'
       : '窗口画面：已附带当前窗口截图，请直接查看截图内容（包括图片、自绘控件、非中英文界面等无法从文字层读取的内容）；截图中如果出现菜单、提示或按钮文字，请一并识别并回答。');
+    if (options.detailAttached) {
+      lines.push('当前窗口放大截图：已额外附带当前目标窗口的放大截图。读取页面正文、表格、下拉选项、字母标号或小字内容时，以这张放大截图和全屏截图中的实际画面为准；页面文字提取可能漏掉选项顺序或控件文字，不能替代画面。');
+    }
   } else if (!pageText && !url) {
     lines.push('窗口画面：该窗口没有可提取的文字层（可能是自绘界面或图片），且未附带截图。');
   }
