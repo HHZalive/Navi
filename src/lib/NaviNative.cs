@@ -21,7 +21,7 @@ public class WinInfo {
   public string OwnerTitle = "";
 }
 
-public static class JimiInput {
+public static class NaviInput {
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -91,7 +91,7 @@ public static class JimiInput {
         string pn = "";
         try { pn = Process.GetProcessById((int)pid).ProcessName; } catch {}
         if (!includeShell) {
-          if (pn == "Jimi") return true;
+          if (pn == "Navi") return true;
           if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
           if (cls == "Progman" && title == "Program Manager") return true;
           if (cls == "WorkerW") return true;

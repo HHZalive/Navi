@@ -2,7 +2,7 @@ param([string]$ResultDir)
 $ErrorActionPreference = 'Stop'
 try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
-if (-not $ResultDir) { $ResultDir = Join-Path $env:TEMP 'JimiAutomation' }
+if (-not $ResultDir) { $ResultDir = Join-Path $env:TEMP 'NaviAutomation' }
 [void](New-Item -ItemType Directory -Force -Path $ResultDir)
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -10,11 +10,11 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
-$nativeDll = Join-Path $PSScriptRoot 'JimiNative.dll'
+$nativeDll = Join-Path $PSScriptRoot 'NaviNative.dll'
 if (-not (Test-Path -LiteralPath $nativeDll)) { throw 'missing_native_dll' }
 $nativeBytes = [System.IO.File]::ReadAllBytes($nativeDll)
 [void][System.Reflection.Assembly]::Load($nativeBytes)
-[JimiInput]::Init()
+[NaviInput]::Init()
 
 $script:lastHwnd = [long]0
 $script:lastOwnerHwnd = [long]0
@@ -53,7 +53,7 @@ function Convert-WinInfo($w) {
 }
 
 function Resolve-Window($hwndRaw, $titleRaw, [bool]$preferDialog) {
-  $wins = [JimiInput]::ListWindows($false)
+  $wins = [NaviInput]::ListWindows($false)
   $target = $null
   $requestedId = [long]0
   if ($null -ne $hwndRaw -and [string]$hwndRaw -ne '') {
@@ -89,7 +89,7 @@ function Resolve-Window($hwndRaw, $titleRaw, [bool]$preferDialog) {
   }
   if ($null -eq $target) { return $null }
   if ($preferDialog) {
-    $dlg = [JimiInput]::FindOwnedDialog([long]$target.Handle)
+    $dlg = [NaviInput]::FindOwnedDialog([long]$target.Handle)
     if ($null -ne $dlg) { $target = $dlg }
   }
   return $target
@@ -99,7 +99,7 @@ function Get-UiaWindowElement([long]$hwnd) {
   if ($hwnd -eq 0) { return $null }
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $hwndCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$hwnd)
-  $win = [JimiInput]::FindWindowById($hwnd)
+  $win = [NaviInput]::FindWindowById($hwnd)
   if ($null -ne $win) {
     $pidCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$win.Pid)
     $typeCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)
@@ -254,9 +254,9 @@ function Observe-Window($hwndRaw, $titleRaw) {
   $w = Resolve-Window $hwndRaw $titleRaw $true
   if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
   if ([bool]$w.Minimized) {
-    [JimiInput]::RestoreWindow([long]$w.Handle)
+    [NaviInput]::RestoreWindow([long]$w.Handle)
     Start-Sleep -Milliseconds 250
-    $w = [JimiInput]::FindWindowById([long]$w.Handle)
+    $w = [NaviInput]::FindWindowById([long]$w.Handle)
     if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
   }
   $script:lastHwnd = [long]$w.Handle
@@ -331,10 +331,10 @@ function Focus-TargetWindow([long]$hwnd) {
   $h = $hwnd
   if ($h -eq 0) { $h = $script:lastHwnd }
   if ($h -eq 0) { return $false }
-  $w = [JimiInput]::FindWindowById($h)
+  $w = [NaviInput]::FindWindowById($h)
   if ($null -eq $w) {
     if ($script:lastOwnerHwnd -gt 0) {
-      $w = [JimiInput]::FindWindowById($script:lastOwnerHwnd)
+      $w = [NaviInput]::FindWindowById($script:lastOwnerHwnd)
       if ($null -ne $w) {
         $script:lastHwnd = [long]$w.Handle
         $script:lastOwnerHwnd = [long]0
@@ -343,7 +343,7 @@ function Focus-TargetWindow([long]$hwnd) {
     }
   }
   if ($null -eq $w) { return $false }
-  [JimiInput]::FocusWindow([IntPtr]$h)
+  [NaviInput]::FocusWindow([IntPtr]$h)
   Start-Sleep -Milliseconds 60
   return $true
 }
@@ -357,10 +357,10 @@ function Get-ElementCenter($item) {
 }
 
 function Take-FullScreenshot {
-  $vx = [JimiInput]::VX
-  $vy = [JimiInput]::VY
-  $vw = [JimiInput]::VW
-  $vh = [JimiInput]::VH
+  $vx = [NaviInput]::VX
+  $vy = [NaviInput]::VY
+  $vw = [NaviInput]::VW
+  $vh = [NaviInput]::VH
   if ($vw -le 0 -or $vh -le 0) { throw 'bad_screen_metrics' }
   $bmp = New-Object System.Drawing.Bitmap($vw, $vh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -374,7 +374,7 @@ function Take-FullScreenshot {
   $out = Join-Path $ResultDir ("screen-{0}.png" -f $tag)
   try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
   Move-Item -LiteralPath $tmp -Destination $out -Force
-  return @{ path = $out; width = $vw; height = $vh; screenX = $vx; screenY = $vy; screens = [JimiInput]::GetSystemMetrics(80); method = 'fullscreen' }
+  return @{ path = $out; width = $vw; height = $vh; screenX = $vx; screenY = $vy; screens = [NaviInput]::GetSystemMetrics(80); method = 'fullscreen' }
 }
 
 function Capture-WindowShot($w) {
@@ -390,7 +390,7 @@ function Capture-WindowShot($w) {
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $hdc = $g.GetHdc()
     try {
-      $usedPrint = [JimiInput]::PrintWindow([IntPtr]$w.Handle, $hdc, 2)
+      $usedPrint = [NaviInput]::PrintWindow([IntPtr]$w.Handle, $hdc, 2)
     } finally {
       $g.ReleaseHdc($hdc)
       $g.Dispose()
@@ -402,10 +402,10 @@ function Capture-WindowShot($w) {
     }
     $bmp.Dispose()
   } catch { $usedPrint = $false }
-  $vx = [JimiInput]::VX
-  $vy = [JimiInput]::VY
-  $vr = $vx + [JimiInput]::VW
-  $vb = $vy + [JimiInput]::VH
+  $vx = [NaviInput]::VX
+  $vy = [NaviInput]::VY
+  $vr = $vx + [NaviInput]::VW
+  $vb = $vy + [NaviInput]::VH
   $x1 = [Math]::Max([int]$w.X, $vx)
   $y1 = [Math]::Max([int]$w.Y, $vy)
   $x2 = [Math]::Min([int]$w.X + $ww, $vr)
@@ -454,7 +454,7 @@ while ($running) {
       }
       'windows' {
         $list = @()
-        foreach ($w in [JimiInput]::ListWindows($false)) {
+        foreach ($w in [NaviInput]::ListWindows($false)) {
           $list += Convert-WinInfo $w
         }
         $resp = @{ ok = $true; windows = @($list) }
@@ -469,17 +469,17 @@ while ($running) {
         $script:stored = New-Object System.Collections.ArrayList
         $script:jsonElements = New-Object System.Collections.ArrayList
         $fgTitle = ''
-        try { $fgTitle = [JimiInput]::ForegroundTitle() } catch { }
+        try { $fgTitle = [NaviInput]::ForegroundTitle() } catch { }
         $resp = @{ ok = $true; path = $shot.path; width = $shot.width; height = $shot.height; virtualX = $shot.screenX; virtualY = $shot.screenY; screenCount = $shot.screens; foreground = @{ title = $fgTitle; processName = '' } }
       }
       'launch' {
         $target = [string](Get-Arg $req 'target' '')
         if (-not $target) { $resp = @{ ok = $false; error = 'empty_target' } }
         else {
-          $w = [JimiInput]::LaunchAndWait($target, 5500)
-          if ($null -eq $w) { $w = [JimiInput]::ForegroundWindowInfo() }
+          $w = [NaviInput]::LaunchAndWait($target, 5500)
+          if ($null -eq $w) { $w = [NaviInput]::ForegroundWindowInfo() }
           if ($null -ne $w) {
-            [JimiInput]::RestoreWindow([long]$w.Handle)
+            [NaviInput]::RestoreWindow([long]$w.Handle)
             $script:lastHwnd = [long]$w.Handle
             if ([long]$w.Owner -gt 0) { $script:lastOwnerHwnd = [long]$w.Owner } else { $script:lastOwnerHwnd = [long]0 }
             $resp = @{ ok = $true; window = (Convert-WinInfo $w) }
@@ -495,10 +495,10 @@ while ($running) {
         if ($null -eq $w) { $resp = @{ ok = $false; error = 'window_not_found' } }
         else {
           if ([bool]$w.Minimized) {
-            [JimiInput]::RestoreWindow([long]$w.Handle)
+            [NaviInput]::RestoreWindow([long]$w.Handle)
             Start-Sleep -Milliseconds 200
           }
-          [JimiInput]::FocusWindow([IntPtr][long]$w.Handle)
+          [NaviInput]::FocusWindow([IntPtr][long]$w.Handle)
           Start-Sleep -Milliseconds 80
           $script:lastHwnd = [long]$w.Handle
           if ([long]$w.Owner -gt 0) { $script:lastOwnerHwnd = [long]$w.Owner } else { $script:lastOwnerHwnd = [long]0 }
@@ -543,7 +543,7 @@ while ($running) {
             $center = Get-ElementCenter $item
             if ($null -ne $center) {
               [void](Focus-TargetWindow ([long]$item.hwnd))
-              $err = [JimiInput]::Click($center.x, $center.y, 'left', 1)
+              $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
               if ($err) { $resp = @{ ok = $false; error = $err } }
               else { $done = 'click'; $resp = @{ ok = $true; action = $done; target = @{ type = $item.type; name = $item.name } } }
             } else {
@@ -579,13 +579,13 @@ while ($running) {
               [void](Focus-TargetWindow ([long]$item.hwnd))
               try { $el.SetFocus() } catch {}
               Start-Sleep -Milliseconds 60
-              $err = [JimiInput]::Click($center.x, $center.y, 'left', 1)
+              $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
               if (-not $err) {
                 Start-Sleep -Milliseconds 80
-                $err2 = [JimiInput]::PressCombo('Ctrl+A')
+                $err2 = [NaviInput]::PressCombo('Ctrl+A')
                 if (-not $err2) {
                   Start-Sleep -Milliseconds 40
-                  $err3 = [JimiInput]::TypeText($value)
+                  $err3 = [NaviInput]::TypeText($value)
                   if (-not $err3) {
                     Start-Sleep -Milliseconds 90
                     $read = ''
@@ -616,7 +616,7 @@ while ($running) {
             if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
             else {
               [void](Focus-TargetWindow ([long]$found.item.hwnd))
-              $err = [JimiInput]::Click($center.x, $center.y, $button, $clicks)
+              $err = [NaviInput]::Click($center.x, $center.y, $button, $clicks)
               if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
             }
           }
@@ -624,7 +624,7 @@ while ($running) {
           $x = [int](Get-Arg $req 'x' 0)
           $y = [int](Get-Arg $req 'y' 0)
           [void](Focus-TargetWindow ([long]$script:lastHwnd))
-          $err = [JimiInput]::Click($x, $y, $button, $clicks)
+          $err = [NaviInput]::Click($x, $y, $button, $clicks)
           if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
         }
       }
@@ -636,12 +636,12 @@ while ($running) {
           else {
             $center = Get-ElementCenter $found.item
             if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
-            else { $err = [JimiInput]::Move($center.x, $center.y); if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } } }
+            else { $err = [NaviInput]::Move($center.x, $center.y); if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } } }
           }
         } else {
           $x = [int](Get-Arg $req 'x' 0)
           $y = [int](Get-Arg $req 'y' 0)
-          $err = [JimiInput]::Move($x, $y)
+          $err = [NaviInput]::Move($x, $y)
           if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
         }
       }
@@ -652,7 +652,7 @@ while ($running) {
         $y2 = [int](Get-Arg $req 'toY' 0)
         $dur = [int](Get-Arg $req 'durationMs' 520)
         [void](Focus-TargetWindow ([long]$script:lastHwnd))
-        $err = [JimiInput]::Drag($x1, $y1, $x2, $y2, $dur)
+        $err = [NaviInput]::Drag($x1, $y1, $x2, $y2, $dur)
         if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
       }
       'scroll' {
@@ -666,7 +666,7 @@ while ($running) {
             if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
             else {
               [void](Focus-TargetWindow ([long]$found.item.hwnd))
-              $err = [JimiInput]::Scroll($center.x, $center.y, $delta)
+              $err = [NaviInput]::Scroll($center.x, $center.y, $delta)
               if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
             }
           }
@@ -674,7 +674,7 @@ while ($running) {
           $x = [int](Get-Arg $req 'x' 0)
           $y = [int](Get-Arg $req 'y' 0)
           [void](Focus-TargetWindow ([long]$script:lastHwnd))
-          $err = [JimiInput]::Scroll($x, $y, $delta)
+          $err = [NaviInput]::Scroll($x, $y, $delta)
           if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
         }
       }
@@ -698,7 +698,7 @@ while ($running) {
             if (-not $focused) {
               $center = Get-ElementCenter $item
               if ($null -ne $center) {
-                [void][JimiInput]::Click($center.x, $center.y, 'left', 1)
+                [void][NaviInput]::Click($center.x, $center.y, 'left', 1)
                 Start-Sleep -Milliseconds 90
               }
             }
@@ -707,14 +707,14 @@ while ($running) {
           [void](Focus-TargetWindow $targetHwnd)
         }
         if ($null -ne $text) {
-          $err = [JimiInput]::TypeText($text)
+          $err = [NaviInput]::TypeText($text)
           if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
         }
       }
       'key' {
         $keys = [string](Get-Arg $req 'keys' '')
         [void](Focus-TargetWindow ([long]$script:lastHwnd))
-        $err = [JimiInput]::PressCombo($keys)
+        $err = [NaviInput]::PressCombo($keys)
         if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
       }
       default {

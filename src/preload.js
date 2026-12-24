@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   // Shared
   getState: () => ipcRenderer.invoke('app:get-state'),
   copyText: (text) => ipcRenderer.invoke('app:copy', text),
-  saveImage: (dataUrl, name) => ipcRenderer.invoke('jimi:save-image', dataUrl, name),
+  saveImage: (dataUrl, name) => ipcRenderer.invoke('navi:save-image', dataUrl, name),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   openSettings: () => ipcRenderer.invoke('app:open-settings'),
   quitApp: () => ipcRenderer.send('app:quit'),

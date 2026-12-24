@@ -3,7 +3,7 @@
 /**
  * 助手图片发送辅助：
  * - 解析助手回复中的本地 / data URL Markdown 图片并转成可直接显示的图片消息
- * - 提供 jimi_send_image 工具定义与本地图片读取
+ * - 提供 navi_send_image 工具定义与本地图片读取
  * - 从隐藏的网页会话（ChatGPT / Gemini）中抓取本次新出现的生成图片
  * 说明：这里不修改网页反代的协议与登录逻辑，只处理最终展示给用户的图片。
  */
@@ -20,8 +20,8 @@ const MAX_IMAGE_EDGE = 1600;
 const SEND_IMAGE_TOOL = {
   type: 'function',
   function: {
-    name: 'jimi_send_image',
-    description: '把一张本机图片文件直接发送给用户，在 Jimi 聊天界面里显示出来。需要先把图片保存到本机磁盘，再传入图片的绝对路径；不要只在正文里写图片路径。',
+    name: 'navi_send_image',
+    description: '把一张本机图片文件直接发送给用户，在 Navi 聊天界面里显示出来。需要先把图片保存到本机磁盘，再传入图片的绝对路径；不要只在正文里写图片路径。',
     parameters: {
       type: 'object',
       properties: {

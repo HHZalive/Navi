@@ -44,9 +44,9 @@ function makeMockImage() {
 (async () => {
   console.log('■ 助手图片发送辅助');
 
-  assert.strictEqual(SEND_IMAGE_TOOL.function.name, 'jimi_send_image');
+  assert.strictEqual(SEND_IMAGE_TOOL.function.name, 'navi_send_image');
   assert.deepStrictEqual(SEND_IMAGE_TOOL.function.parameters.required, ['path']);
-  console.log('  ✓ jimi_send_image 工具定义');
+  console.log('  ✓ navi_send_image 工具定义');
 
   const decoded = decodeDataUrlImage(`data:image/png;base64,${TINY_PNG_BASE64}`, '测试');
   assert(decoded && decoded.dataUrl.startsWith('data:image/png;base64,') && decoded.name === '测试');
@@ -54,7 +54,7 @@ function makeMockImage() {
   assert.strictEqual(decodeDataUrlImage('data:image/png;base64,not-valid', 'x'), null);
   console.log('  ✓ data URL 图片校验');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jimi-image-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'navi-image-test-'));
   try {
     const imgPath = path.join(tmpDir, 'sample.png');
     fs.writeFileSync(imgPath, Buffer.from(TINY_PNG_BASE64, 'base64'));

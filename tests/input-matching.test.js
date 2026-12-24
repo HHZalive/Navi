@@ -9,10 +9,10 @@ const { findMentionedFiles } = require('../src/lib/attachments');
 const { messageRequestsScreen } = require('../src/lib/screen-context');
 const { buildPermissionTransitionNote } = require('../src/lib/permission-context');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jimi-input-matching-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'navi-input-matching-'));
 const desktop = path.join(root, 'Desktop');
 fs.mkdirSync(desktop, { recursive: true });
-fs.writeFileSync(path.join(desktop, 'Jimi.lnk'), 'fake shortcut');
+fs.writeFileSync(path.join(desktop, 'Navi.lnk'), 'fake shortcut');
 fs.writeFileSync(path.join(desktop, '工具.exe'), 'fake executable');
 fs.writeFileSync(path.join(desktop, '桌面便签.txt'), '便签内容');
 fs.writeFileSync(path.join(desktop, 'report.md'), '# report');
@@ -31,10 +31,10 @@ function check(ok, label) {
 
 try {
   console.log('■ 自动附件匹配');
-  check(namesFor('请只回复 Jimi 测试成功').length === 0, '消息含普通词 Jimi 时不自动附加 Jimi.lnk');
-  check(namesFor('请打开 Jimi').length === 0, '“请打开 Jimi”不会自动附加 Jimi.lnk');
-  check(namesFor('请操作电脑：在刚才的记事本末尾另起一行，输入“Jimi 自动化写入成功 4826”。不要保存文件。完成后只回复完成。').length === 0, '自动化指令提到 Jimi 时不会误附加快捷方式');
-  check(namesFor('读取 C:\\Users\\Public\\Desktop\\Jimi.lnk').length === 0, '显式提到快捷方式路径也不自动作为附件读取');
+  check(namesFor('请只回复 Navi 测试成功').length === 0, '消息含普通词 Navi 时不自动附加 Navi.lnk');
+  check(namesFor('请打开 Navi').length === 0, '“请打开 Navi”不会自动附加 Navi.lnk');
+  check(namesFor('请操作电脑：在刚才的记事本末尾另起一行，输入“Navi 自动化写入成功 4826”。不要保存文件。完成后只回复完成。').length === 0, '自动化指令提到 Navi 时不会误附加快捷方式');
+  check(namesFor('读取 C:\\Users\\Public\\Desktop\\Navi.lnk').length === 0, '显式提到快捷方式路径也不自动作为附件读取');
   check(namesFor('打开 工具.exe').length === 0 && namesFor('读取 工具').length === 0, '自动匹配排除 .exe 等程序文件');
   check(namesFor('请只回复 桌面便签 测试成功').length === 0, '裸文件名主体没有读取意图时不自动附加');
   check(namesFor('读一下 data 的内容').length === 0, '短文件名按词边界匹配，不用 a.txt 命中 data 中的子串');
@@ -63,7 +63,7 @@ try {
     check(messageRequestsScreen(text) === true, `触发读屏：${text}`);
   }
   const shouldNotRead = [
-    '请只回复 Jimi 测试成功',
+    '请只回复 Navi 测试成功',
     '帮我写一个记事本程序',
     '我想做这个软件的图标',
     '这个软件怎么下载',

@@ -8,7 +8,7 @@
 
 请优先使用 GitHub 仓库的 **Security → Report a vulnerability**（私密安全公告）报告，不要直接公开提交 Issue。报告中请尽量包含：
 
-- 受影响的 Jimi 版本与 Windows 版本
+- 受影响的 Navi 版本与 Windows 版本
 - 问题的简要描述和影响范围
 - 最小复现步骤或概念验证（如有）
 - 必要的日志片段（请先移除 API Key、Cookie、账号信息和个人文件内容）

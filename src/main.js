@@ -8,6 +8,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const {
   PROVIDER_CATALOG, PROVIDER_MAP, LOCAL_ENGINES, LOCAL_ENGINE_MAP, normalizeLocalOptions,
@@ -17,7 +18,7 @@ const { Store, isValidHttpUrl } = require('./lib/store');
 const { streamChat, listModels, testChat, prepareMessages, isAbortError } = require('./lib/openai');
 const { WebQuotaService } = require('./lib/web-quota');
 const { WebAccountManager } = require('./lib/web-account');
-const { WEB_VENDORS, WEB_VENDOR_MAP, getWebVendorModels, getDefaultWebModel } = require('./lib/web-catalog');
+const { WEB_VENDORS, WEB_VENDOR_MAP, getWebVendorModels, getDefaultWebModel, isWebModelForVendor } = require('./lib/web-catalog');
 const {
   normalizeProxyUrl, createProxyResolver, createProxyFetch, createDynamicProxyFetch,
 } = require('./lib/network-proxy');
@@ -33,14 +34,17 @@ const {
   SEND_IMAGE_TOOL, MAX_SENT_IMAGES, loadImagePayload, collectMarkdownImages,
   listPageImages, collectNewPageImages,
 } = require('./lib/assistant-images');
+const { migrateLegacyDataDir } = require('./lib/data-migration');
+const { WEB_SEARCH_TOOL, webSearch } = require('./lib/web-search');
 
-const APP_NAME = 'Jimi';
+const APP_NAME = 'Navi';
+const LEGACY_APP_NAME = 'Jimi';
 const WIN_WIDTH = 440;
 const MIN_WIN_HEIGHT = 72;
 const MAX_WIN_HEIGHT = 640;
 
-app.setName('Jimi');
-if (process.platform === 'win32') app.setAppUserModelId('com.jimi.assistant');
+app.setName('Navi');
+if (process.platform === 'win32') app.setAppUserModelId('com.navi.assistant');
 
 const isTestMode = process.env.DESKTOP_ASSISTANT_TEST === '1';
 const startHidden = process.argv.includes('--autostart') || process.env.DESKTOP_ASSISTANT_START_HIDDEN === '1';
@@ -58,21 +62,47 @@ function isDirWritable(dir) {
   }
 }
 
+let migratedFromLegacy = false;
+
 function resolveDataDir() {
   if (process.env.DESKTOP_ASSISTANT_DATA_DIR) {
     return path.resolve(process.env.DESKTOP_ASSISTANT_DATA_DIR);
   }
-  const roaming = path.join(app.getPath('appData'), 'Jimi');
-  const localRoot = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Jimi');
+  const appDataRoot = app.getPath('appData');
+  const localBase = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const roaming = path.join(appDataRoot, APP_NAME);
+  const localRoot = path.join(localBase, APP_NAME);
   const local = path.join(localRoot, 'data');
   const portable = path.join(path.dirname(process.execPath), 'data');
-  const candidates = [roaming, local];
+  const candidates = [
+    { dir: roaming, legacy: path.join(appDataRoot, LEGACY_APP_NAME) },
+    { dir: local, legacy: path.join(localBase, LEGACY_APP_NAME, 'data') },
+  ];
   // 便携回退：当系统目录不可写（受限会话、精简系统等）时，数据放在程序目录旁的 data 文件夹。
-  if (app.isPackaged) candidates.push(portable);
-  for (const dir of candidates) {
+  if (app.isPackaged) candidates.push({ dir: portable, legacy: '' });
+  for (const { dir, legacy } of candidates) {
+    // 首次以 Navi 启动：新目录里还没有 config.json 时，从旧 Jimi 目录复制配置、对话与网页登录分区。
+    // 只复制不删除；旧目录原样保留，可随时回退或手动清理。
+    if (legacy && !fs.existsSync(path.join(dir, 'config.json')) && fs.existsSync(legacy)) {
+      if (migrateLegacyDataDir(legacy, dir)) migratedFromLegacy = true;
+    }
     if (isDirWritable(dir)) return dir;
   }
   return roaming;
+}
+
+// 首次从 Jimi 迁移后，移除旧名字的开机自启项；旧程序路径与数据目录仍原样保留。
+function cleanupLegacyAutoStart() {
+  if (process.platform !== 'win32' || isTestMode) return;
+  const runKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+  const approvedKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+  for (const name of ['Jimi', 'com.jimi.assistant', 'jimi-assistant']) {
+    for (const key of [runKey, approvedKey]) {
+      try {
+        spawnSync('reg', ['delete', key, '/v', name, '/f'], { windowsHide: true, stdio: 'ignore' });
+      } catch (_) { /* best effort */ }
+    }
+  }
 }
 
 const dataDir = resolveDataDir();
@@ -247,7 +277,7 @@ function scheduleAnchorSave() {
   }, 250);
 }
 
-const LAUNCHER_PIPE = '\\\\.\\pipe\\Jimi-Tray-v1';
+const LAUNCHER_PIPE = '\\\\.\\pipe\\Navi-Tray-v1';
 let launcherServer = null;
 let launcherSocket = null;
 let launcherBuffer = '';
@@ -365,7 +395,7 @@ function rebuildTrayMenu() {
   if (!tray) return;
   const cfg = store.getConfig();
   const menu = Menu.buildFromTemplate([
-    { label: '显示 Jimi', click: () => showMainWindow() },
+    { label: '显示 Navi', click: () => showMainWindow() },
     { label: '新建对话', click: () => { clearConversation(); showMainWindow(); } },
     { type: 'separator' },
     { label: '设置…', click: () => openSettingsWindow() },
@@ -391,7 +421,7 @@ function rebuildTrayMenu() {
     { type: 'separator' },
     { label: '唤醒快捷键  Ctrl+Alt+J / Ctrl+Alt+Space', enabled: false },
     { type: 'separator' },
-    { label: '退出 Jimi', click: () => quitApp() },
+    { label: '退出 Navi', click: () => quitApp() },
   ]);
   tray.setContextMenu(menu);
   tray.setToolTip(trayTooltip());
@@ -741,8 +771,8 @@ function wrapWebAccountImageCapture(account) {
       return result;
     };
   };
-  wrapOne('chatWithGptWeb', 'gpt', 'persist:jimi-web-gpt', () => account.gptPage);
-  wrapOne('chatWithGeminiWeb', 'gemini', 'persist:jimi-web-gemini', () => account.geminiPage);
+  wrapOne('chatWithGptWeb', 'gpt', 'persist:navi-web-gpt', () => account.gptPage);
+  wrapOne('chatWithGeminiWeb', 'gemini', 'persist:navi-web-gemini', () => account.geminiPage);
 }
 
 function permissionForConfig(cfg) {
@@ -796,7 +826,7 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
   if (perm.mode === 'chat') {
     lines.push('当前权限：仅限聊天。');
     lines.push('权限限制（优先级高于上面的基础提示词）：本轮只允许纯文字对话，不提供任何本地文件读取、屏幕读取、桌面自动化或工具调用能力。不要声称读取了当前屏幕、窗口、文件或文件夹，也不要输出工具调用；如果用户要求读文件、看屏幕、打开或操作电脑，请明确说明当前是“仅限聊天”权限，需要用户在设置中切换为“完全开放”或“限制区域”。');
-    lines.push('直接依据对话文字回答；涉及最新信息或事实但无依据时说明限制，不要编造。');
+    lines.push('直接依据对话文字回答；涉及最新信息或事实但无依据时只说明缺少哪些信息。');
     return lines.join('\n');
   }
 
@@ -821,18 +851,19 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     lines.push(`当前来源：网页账号额度（${webVendorName ? webVendorName + ' 网页' : '网页版'}）。`);
     lines.push('来源限制（优先级高于上面的基础提示词）：网页账号额度只用于文字类工作，包括文字问答、总结、写作、翻译、分析随消息附带的文件文字，以及阅读图片或屏幕截图里的本地 OCR 文字。你不能调用工具，不能点击、输入、打开或控制任何软件，也不能修改本地文件；不要输出 desktop_*、tool_calls、<|DSML|> 等工具调用，也不要假装调用工具。');
     if (screenContextEnabled) {
-      lines.push('本轮附带的 [当前屏幕上下文] 只包含窗口标题、网址、页面文字和可用的本地 OCR 文字，不包含原始截图画面；请依据这些文字回答。如果没有可用文字或需要查看实际画面，请如实说明网页账号来源看不到原始图片，建议切换到支持视觉的 API 或本地模型。');
+      lines.push('本轮附带的 [当前屏幕上下文] 只包含窗口标题、网址、页面文字和可用的本地 OCR 文字，不包含原始截图画面；请依据这些文字回答。如果没有可用文字或需要查看实际画面，直接说明网页账号来源看不到原始图片，建议切换到支持视觉的 API 或本地模型。');
     }
     lines.push('如果用户要求打开软件、点击按钮、填写表单、操作电脑或执行桌面任务，请明确说明当前是网页账号额度、只支持文字与读图 OCR 文字类工作，不支持操作电脑，建议切换到 API 或本地模型。');
-    lines.push('客户端会把可读取的 [本地文件]、[本地图片]（含本地 OCR 文字）随消息发送；请直接据此回答，不要声称执行了点击、输入、保存等动作，也不要编造没有提供的图片细节。');
+    lines.push('客户端会把可读取的 [本地文件]、[本地图片]（含本地 OCR 文字）随消息发送；请直接据此回答，不要声称执行了点击、输入、保存等动作，也不要补充没有提供的图片细节。');
     return lines.join('\n');
   }
   if (screenContextEnabled) {
-    lines.push('你可以读取用户发消息时最近使用的窗口和网页，以及覆盖所有显示器的完整屏幕截图：本轮已附带 [当前屏幕上下文]，其中的截图是覆盖所有显示器的完整虚拟桌面（不是只截一个窗口，可能包含 Jimi 自己的悬浮输入框），另外可能附带当前/最近窗口的标题、网址和文字；请直接依据整屏截图和这些信息回答，不要再调用 desktop_screenshot 重复截图，也不要让用户再重复提供网址、正文或截图。');
+    lines.push('你可以读取用户发消息时最近使用的窗口和网页，以及覆盖所有显示器的完整屏幕截图：本轮已附带 [当前屏幕上下文]，其中的截图是覆盖所有显示器的完整虚拟桌面（不是只截一个窗口，可能包含 Navi 自己的悬浮输入框），另外可能附带当前/最近窗口的标题、网址和文字；请直接依据整屏截图和这些信息回答，不要再调用 desktop_screenshot 重复截图，也不要让用户再重复提供网址、正文或截图。');
   }
   if (computerControlEnabled) {
-    lines.push('本轮已启用桌面自动化工具（desktop_windows / desktop_screenshot / desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_click / desktop_move / desktop_type / desktop_key / desktop_scroll / desktop_drag / desktop_focus / desktop_wait）以及 jimi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
-    lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 jimi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
+    lines.push('本轮已启用桌面自动化工具（desktop_windows / desktop_screenshot / desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_click / desktop_move / desktop_type / desktop_key / desktop_scroll / desktop_drag / desktop_focus / desktop_wait）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
+    lines.push('查询天气、汇率、新闻、比分等可在线查到的实时信息时，优先调用 web_search（天气查询可直接传城市名），依据结果直接回答，不要为查这类信息打开浏览器或操控桌面；结果不完整或查不到时只说明缺少的范围，不做额外解释。');
+    lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 navi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
     lines.push('如果本轮没有附带 [当前屏幕上下文]，用户问“当前屏幕/桌面上有什么/看看我的屏幕/多个显示器显示什么”，或需要查看当前界面/页面/窗口才能回答时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图再回答；如果本轮已附带 [当前屏幕上下文]，直接依据已附带的整屏截图回答，不要重复截图。不要凭 desktop_windows 列表里随便一个后台窗口就认定用户正看着它，也不要声称只能看到某个小窗口。');
     lines.push('推荐流程：操作具体软件时打开应用用 desktop_launch；随后客户端会自动附上该窗口的最新截图和控件列表。能看到 element_id 时优先用语义操作：按钮/菜单/链接/标签页/复选框用 desktop_invoke，输入框/文件名框用 desktop_set_value，向编辑区输入用 desktop_type（可带 element_id 聚焦）；只有窗口没有可读取控件（自绘/游戏界面）时才用 desktop_click(x,y) / desktop_scroll / desktop_drag，坐标一律用最新一次观察返回的截图坐标（desktop_observe 的窗口截图或 desktop_screenshot 的全屏截图，左上角 0,0），不要使用 [当前屏幕上下文] 的截图坐标。');
     lines.push('每次工具执行后客户端都会自动返回新的目标窗口截图和重新编号的 element_id；拿到新观察后旧 element_id 立即失效，不要凭记忆复用。每次行动前先看最新观察结果，不要盲目点击；如果目标窗口弹出“另存为”“确认”等对话框，观察会自动切换到该对话框。');
@@ -1059,7 +1090,7 @@ function setAutomationOverlayHidden(hidden) {
   }
 }
 
-function restoreJimiAfterAutomation() {
+function restoreNaviAfterAutomation() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   try {
     mainWindow.setIgnoreMouseEvents(false);
@@ -1085,7 +1116,8 @@ const TOOL_LABELS = {
   desktop_drag: '拖拽',
   desktop_focus: '切换窗口',
   desktop_wait: '等待',
-  jimi_send_image: '发送图片',
+  web_search: '联网搜索',
+  navi_send_image: '发送图片',
 };
 
 function toolLabel(name) {
@@ -1180,7 +1212,8 @@ function describeToolRunning(name, args) {
   if (name === 'desktop_launch') return `打开 ${trimText(args.target || '', 36)}…`;
   if (name === 'desktop_focus') return `切换窗口 ${trimText(String(args.window_id || args.title || ''), 28)}…`;
   if (name === 'desktop_wait') return `等待 ${Math.min(10, Math.max(0.2, Number(args.seconds) || 1))} 秒…`;
-  if (name === 'jimi_send_image') return `发送图片 ${trimText(path.basename(String(args.path || '')), 30) || '…'}…`;
+  if (name === 'web_search') return `搜索 ${trimText(String(args.query || args.location || ''), 36)}…`;
+  if (name === 'navi_send_image') return `发送图片 ${trimText(path.basename(String(args.path || '')), 30) || '…'}…`;
   return `${toolLabel(name)}…`;
 }
 
@@ -1199,7 +1232,7 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
 
   const parsedArgs = parseToolArgs(tc);
   entry.summary = describeToolRunning(name, parsedArgs);
-  emitToolLive(job, `正在操作电脑：${entry.summary}`);
+  emitToolLive(job, name === 'web_search' ? `正在搜索网络：${entry.summary}` : `正在操作电脑：${entry.summary}`);
 
   const done = (status, summary, payload) => {
     entry.status = status;
@@ -1209,16 +1242,32 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
     return payload;
   };
 
-  if (name !== 'jimi_send_image' && !isDesktopTool(name)) {
-    const message = `未知的桌面工具：${name || '（空）'}`;
-    return done('error', message, { ok: false, error: message });
-  }
   if (!parsedArgs) {
     const message = '工具参数不是有效的 JSON，请重新调用。';
     return done('error', message, { ok: false, error: message });
   }
 
-  if (name === 'jimi_send_image') {
+  if (name === 'web_search') {
+    const payload = await webSearch(parsedArgs.query, {
+      location: parsedArgs.location,
+      signal: job && job.controller ? job.controller.signal : undefined,
+    });
+    if (!payload || !payload.ok) {
+      const message = (payload && payload.error) || '联网查询失败。';
+      return done('error', message, payload || { ok: false, error: message });
+    }
+    const summary = payload.type === 'weather'
+      ? `已查到${trimText(payload.location || '', 26)}天气`
+      : `搜索到 ${Array.isArray(payload.results) ? payload.results.length : 0} 条结果`;
+    return done('done', summary, payload);
+  }
+
+  if (name !== 'navi_send_image' && !isDesktopTool(name)) {
+    const message = `未知的桌面工具：${name || '（空）'}`;
+    return done('error', message, { ok: false, error: message });
+  }
+
+  if (name === 'navi_send_image') {
     if (Array.isArray(job.sentImages) && job.sentImages.length >= MAX_SENT_IMAGES) {
       const message = `一条回复最多发送 ${MAX_SENT_IMAGES} 张图片，已忽略后续图片。`;
       return done('error', message, { ok: false, error: message });
@@ -1233,7 +1282,7 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
     addImagesToJob(job, [loaded.image]);
     return done('done', `已发送图片：${trimText(loaded.image.name, 26)}`, {
       ok: true,
-      summary: '图片已附在回复下方，用户可以直接在 Jimi 里看到。',
+      summary: '图片已附在回复下方，用户可以直接在 Navi 里看到。',
     });
   }
 
@@ -1585,7 +1634,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
   const apiKey = isWebQuota ? (webQuota ? webQuota.clientKey : '') : store.getApiKey(job.providerId);
   const jobPermission = job.permission || permissionForConfig(cfg);
   const computerControl = !isWebQuota && jobPermission.mode === 'full' && cfg.computerControl !== false;
-  const tools = computerControl ? toolDefinitions().concat([SEND_IMAGE_TOOL]) : null;
+  const tools = computerControl ? toolDefinitions().concat([SEND_IMAGE_TOOL, WEB_SEARCH_TOOL]) : null;
   const webVendorId = isWebQuota ? (WEB_VENDOR_MAP[p.webProvider] || WEB_VENDOR_MAP.deepseek).id : '';
   if (webVendorId) pendingWebImages[webVendorId] = [];
   job.sentImages = Array.isArray(job.msg && job.msg.meta && job.msg.meta.images) ? job.msg.meta.images.slice() : [];
@@ -1627,13 +1676,11 @@ async function runApiTurn(job, messages, imageCount = 0) {
     },
   });
 
+  let usedDesktopTools = false;
   try {
     if (computerControl) {
       executor = new AutomationExecutor({ dataDir, isTestMode, logError });
       lastAutomationExecutor = executor;
-      if (!isTestMode && mainWindow && !mainWindow.isDestroyed()) {
-        try { mainWindow.setAlwaysOnTop(false); } catch (_) { /* ignore */ }
-      }
     }
 
     let visionFallbackDone = false;
@@ -1712,9 +1759,14 @@ async function runApiTurn(job, messages, imageCount = 0) {
       });
 
       let hadLaunch = false;
+      const needsDesktopTools = toolCalls.some((tc) => !(tc && tc.function && tc.function.name === 'web_search'));
+      const hadDesktopTool = needsDesktopTools;
       let obs = null;
       const batchState = { obs: null, fullShot: null };
-      setAutomationOverlayHidden(true);
+      if (needsDesktopTools) {
+        usedDesktopTools = true;
+        setAutomationOverlayHidden(true);
+      }
       try {
         await delayMs(isTestMode ? 0 : 60);
         ensureJobActive(job);
@@ -1724,32 +1776,37 @@ async function runApiTurn(job, messages, imageCount = 0) {
             loopMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify({ ok: false, error: '已达到工具调用次数上限，未执行。' }) });
             continue;
           }
+          const callName = tc && tc.function ? tc.function.name : '';
           const payload = await executeAutomationTool(job, executor, tc, step, lastShotMeta, batchState);
-          if (tc.function && tc.function.name === 'desktop_launch' && payload && payload.ok) hadLaunch = true;
+          if (callName === 'desktop_launch' && payload && payload.ok) hadLaunch = true;
           loopMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(payload) });
         }
-        await waitAbortable(job, hadLaunch ? 1100 : 520);
-        obs = batchState.fullShot
-          ? buildFullScreenObservation(batchState.fullShot)
-          : await captureAutomationObservation(executor, batchState.obs);
+        if (hadDesktopTool) {
+          await waitAbortable(job, hadLaunch ? 1100 : 520);
+          obs = batchState.fullShot
+            ? buildFullScreenObservation(batchState.fullShot)
+            : await captureAutomationObservation(executor, batchState.obs);
+        }
       } finally {
-        setAutomationOverlayHidden(false);
+        if (needsDesktopTools) setAutomationOverlayHidden(false);
       }
       if (!isJobCurrent(job)) return;
 
-      if (obs && obs.meta) {
-        lastShotMeta = obs.meta;
-        const obsText = obs.fullScreen ? buildFullScreenObservationText(step, obs) : buildObservationText(step, obs);
-        loopMessages.push({
-          role: 'user',
-          content: obs.image && obs.image.dataUrl ? [
-            { type: 'text', text: obsText },
-            { type: 'image_url', image_url: { url: obs.image.dataUrl } },
-          ] : obsText,
-        });
-      } else {
-        lastShotMeta = null;
-        loopMessages.push({ role: 'user', content: buildToolFailureObservation(step, obs) });
+      if (hadDesktopTool) {
+        if (obs && obs.meta) {
+          lastShotMeta = obs.meta;
+          const obsText = obs.fullScreen ? buildFullScreenObservationText(step, obs) : buildObservationText(step, obs);
+          loopMessages.push({
+            role: 'user',
+            content: obs.image && obs.image.dataUrl ? [
+              { type: 'text', text: obsText },
+              { type: 'image_url', image_url: { url: obs.image.dataUrl } },
+            ] : obsText,
+          });
+        } else {
+          lastShotMeta = null;
+          loopMessages.push({ role: 'user', content: buildToolFailureObservation(step, obs) });
+        }
       }
 
       if (step >= MAX_AUTOMATION_STEPS || job.toolLog.length >= MAX_TOOL_CALLS) {
@@ -1800,7 +1857,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
     if (executor) {
       try { await executor.close(); } catch (err) { logError('automationClose', err); }
     }
-    restoreJimiAfterAutomation();
+    if (usedDesktopTools) restoreNaviAfterAutomation();
   }
 }
 
@@ -1831,7 +1888,7 @@ async function startTurnReady(text, explicitPaths = []) {
   const webVendor = isWebSource ? (WEB_VENDOR_MAP[providerConfig.webProvider] || WEB_VENDOR_MAP.deepseek) : null;
   if (isWebSource) {
     if (!webQuota || !webQuota.baseUrl) {
-      return { ok: false, error: '网页额度反代服务未启动，请重新启动 Jimi 后再试。' };
+      return { ok: false, error: '网页额度反代服务未启动，请重新启动 Navi 后再试。' };
     }
     const vendor = WEB_VENDOR_MAP[providerConfig.webProvider] || WEB_VENDOR_MAP.deepseek;
     if (!store.hasWebAuth(vendor.id) || !store.getWebAuthToken(vendor.id)) {
@@ -2241,7 +2298,9 @@ async function handleWebLogout(vendor) {
 function getDraftWebVendor(draft) {
   const draftWeb = draft && draft.providers && draft.providers.web ? draft.providers.web : null;
   const saved = store.getConfig().providers.web || {};
-  const id = draftWeb && draftWeb.webProvider !== undefined ? draftWeb.webProvider : saved.webProvider;
+  const id = draftWeb && draftWeb.webProvider !== undefined
+    ? draftWeb.webProvider
+    : (draft && draft.webProvider !== undefined ? draft.webProvider : saved.webProvider);
   return WEB_VENDOR_MAP[id] || WEB_VENDOR_MAP.deepseek;
 }
 
@@ -2253,21 +2312,28 @@ async function handleTestProvider(draft) {
   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 65000);
   try {
     const p = getDraftProviderRuntime(draft, providerId);
+    let webVendor = null;
     if (item.kind === 'web') {
-      const webVendor = getDraftWebVendor(draft);
-      if (!webQuota || !webQuota.baseUrl) return { ok: false, message: '网页额度反代服务未启动，请重新启动 Jimi 后再试。' };
-      if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, message: `请先点击“登录网页账号”，登录自己的 ${webVendor.name} 网页账号。` };
+      webVendor = getDraftWebVendor(draft);
+      if (!webQuota || !webQuota.baseUrl) return { ok: false, message: '网页额度反代服务未启动，请重新启动 Navi 后再试。' };
+      if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, message: `请先点击“登录网页账号”，登录自己选中的 ${webVendor.name} 网页账号。` };
     } else {
       if (!p.baseUrl) return { ok: false, message: '请先填写接口地址。' };
       if (!isValidHttpUrl(p.baseUrl)) return { ok: false, message: '接口地址需要以 http:// 或 https:// 开头。' };
     }
-    if (!p.model) return { ok: false, message: '请先填写模型名称，或点击“获取模型”。' };
+    let testModel = p.model;
+    if (item.kind === 'web') {
+      // 严格测试当前选中的网页端：模型与所选服务不一致时用该服务的默认模型，不串测其他网页端。
+      if (!isWebModelForVendor(webVendor.id, testModel)) testModel = getDefaultWebModel(webVendor.id);
+      if (!testModel) return { ok: false, message: `当前选中的 ${webVendor.name} 没有可用模型。` };
+    }
+    if (!testModel) return { ok: false, message: '请先填写模型名称，或点击“获取模型”。' };
     if (item.kind === 'api' && !item.keyOptional && !p.apiKey) {
       return { ok: false, message: `请填写 ${item.name} 的 API Key。` };
     }
     const result = await testChat({
       baseUrl: p.baseUrl,
-      model: p.model,
+      model: testModel,
       apiKey: p.apiKey,
       signal: controller.signal,
       providerId,
@@ -2276,7 +2342,12 @@ async function handleTestProvider(draft) {
     const engineLabel = item.kind === 'local' && p.localOptions && LOCAL_ENGINE_MAP[p.localOptions.engine]
       ? `（${LOCAL_ENGINE_MAP[p.localOptions.engine].name}）`
       : '';
-    return { ok: true, message: `${item.name}${engineLabel} 连接成功，模型返回：${trimText(result.text, 70)}` };
+    let targetName = item.name;
+    if (item.kind === 'web' && webVendor) {
+      const vendorName = webVendor.id === 'gpt' ? 'GPT' : String(webVendor.name || '').replace(/（[^）]*）/g, '').trim();
+      targetName = `${vendorName} 网页账号额度`;
+    }
+    return { ok: true, message: `${targetName}${engineLabel} 连接成功，模型返回：${trimText(result.text, 70)}` };
   } catch (err) {
     const message = timedOut
       ? (item.kind === 'web'
@@ -2295,7 +2366,7 @@ async function handleListModels(draft) {
   const p = getDraftProviderRuntime(draft, providerId);
   if (item.kind === 'web') {
     const webVendor = getDraftWebVendor(draft);
-    if (!webQuota || !webQuota.baseUrl) return { ok: false, error: '网页额度反代服务未启动，请重新启动 Jimi 后再试。' };
+    if (!webQuota || !webQuota.baseUrl) return { ok: false, error: '网页额度反代服务未启动，请重新启动 Navi 后再试。' };
     if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, error: `请先点击“登录网页账号”，登录自己的 ${webVendor.name} 网页账号。` };
     return { ok: true, models: getWebVendorModels(webVendor.id).map((model) => model.id) };
   } else {
@@ -2335,12 +2406,12 @@ function registerIpc() {
   ipcMain.handle('app:copy', (_event, text) => {
     try { clipboard.writeText(String(text == null ? '' : text)); return true; } catch (_) { return false; }
   });
-  ipcMain.handle('jimi:save-image', async (_event, dataUrl, name) => {
+  ipcMain.handle('navi:save-image', async (_event, dataUrl, name) => {
     const match = /^data:image\/(png|jpe?g|webp|gif|bmp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
     if (!match) return { ok: false, error: '图片数据无效，无法保存。' };
     const mime = match[1].toLowerCase();
     const ext = mime === 'jpeg' || mime === 'jpg' ? 'jpg' : mime;
-    let baseName = path.basename(String(name || 'jimi-image')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'jimi-image';
+    let baseName = path.basename(String(name || 'navi-image')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'navi-image';
     if (!path.extname(baseName)) baseName += '.' + ext;
     let defaultDir = os.homedir();
     try { defaultDir = app.getPath('pictures'); } catch (_) { /* ignore */ }
@@ -2508,13 +2579,13 @@ async function bootstrap() {
 
   // GPT / Gemini 在部分网络下必须走本机 VPN 代理，Claude 则复用同一出站。
   // 自动识别环境变量、系统代理和常见本机代理端口；VPN 重连换端口时，
-  // 每次网页请求前都会重新确认当前可用代理，不需要重启 Jimi。DeepSeek 保持直连。
+  // 每次网页请求前都会重新确认当前可用代理，不需要重启 Navi。DeepSeek 保持直连。
   let webProxyUrl = '';
   let proxyResolver = null;
   let webProxyFetch = null;
   try {
     if (isTestMode) {
-      webProxyUrl = normalizeProxyUrl(process.env.JIMI_WEB_PROXY || '');
+      webProxyUrl = normalizeProxyUrl(process.env.NAVI_WEB_PROXY || '');
       if (webProxyUrl) webProxyFetch = createProxyFetch(webProxyUrl);
     } else {
       proxyResolver = createProxyResolver();
@@ -2526,16 +2597,16 @@ async function bootstrap() {
     logError('webProxy.detect', err);
   }
 
-  const testUpstream = isTestMode && process.env.JIMI_E2E_WEB_UPSTREAM_URL
-    ? String(process.env.JIMI_E2E_WEB_UPSTREAM_URL)
+  const testUpstream = isTestMode && process.env.NAVI_E2E_WEB_UPSTREAM_URL
+    ? String(process.env.NAVI_E2E_WEB_UPSTREAM_URL)
     : '';
   let testUpstreams = {};
   let testLoginUrls = {};
   let testAppUrls = {};
   if (isTestMode) {
-    try { testUpstreams = JSON.parse(process.env.JIMI_E2E_WEB_UPSTREAM_URLS || '{}') || {}; } catch (_) { testUpstreams = {}; }
-    try { testLoginUrls = JSON.parse(process.env.JIMI_E2E_WEB_LOGIN_URLS || '{}') || {}; } catch (_) { testLoginUrls = {}; }
-    try { testAppUrls = JSON.parse(process.env.JIMI_E2E_WEB_APP_URLS || '{}') || {}; } catch (_) { testAppUrls = {}; }
+    try { testUpstreams = JSON.parse(process.env.NAVI_E2E_WEB_UPSTREAM_URLS || '{}') || {}; } catch (_) { testUpstreams = {}; }
+    try { testLoginUrls = JSON.parse(process.env.NAVI_E2E_WEB_LOGIN_URLS || '{}') || {}; } catch (_) { testLoginUrls = {}; }
+    try { testAppUrls = JSON.parse(process.env.NAVI_E2E_WEB_APP_URLS || '{}') || {}; } catch (_) { testAppUrls = {}; }
   }
   try {
     webQuota = new WebQuotaService({
@@ -2559,8 +2630,8 @@ async function bootstrap() {
   webAccount = new WebAccountManager({
     dataDir,
     isTestMode,
-    externalLogin: isTestMode ? process.env.JIMI_E2E_EXTERNAL_LOGIN === '1' : true,
-    testLoginUrl: isTestMode && process.env.JIMI_E2E_WEB_LOGIN_URL ? String(process.env.JIMI_E2E_WEB_LOGIN_URL) : '',
+    externalLogin: isTestMode ? process.env.NAVI_E2E_EXTERNAL_LOGIN === '1' : true,
+    testLoginUrl: isTestMode && process.env.NAVI_E2E_WEB_LOGIN_URL ? String(process.env.NAVI_E2E_WEB_LOGIN_URL) : '',
     testLoginUrls,
     testAppUrls,
     pollInterval: isTestMode ? 300 : 800,
@@ -2589,6 +2660,7 @@ async function bootstrap() {
 
   registerGlobalShortcuts();
 
+  if (migratedFromLegacy) cleanupLegacyAutoStart();
   if (store.getConfig().autoStart) applyAutoStart(true);
 
   if (isTestMode) {

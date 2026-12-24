@@ -7,99 +7,124 @@ Add-Type -AssemblyName System.Drawing
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-function New-RoundedRectPath([System.Drawing.RectangleF]$rect, [single]$radius) {
-  $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
-  [single]$d = $radius * 2
-  $path.AddArc($rect.X, $rect.Y, $d, $d, 180, 90)
-  $path.AddArc($rect.Right - $d, $rect.Y, $d, $d, 270, 90)
-  $path.AddArc($rect.Right - $d, $rect.Bottom - $d, $d, $d, 0, 90)
-  $path.AddArc($rect.X, $rect.Bottom - $d, $d, $d, 90, 90)
-  $path.CloseFigure()
-  return ,$path
-}
+# Navi 图标：极细线条的「N + A」连体字标。
+# 设计取自参考草图：高瘦、细线、手写感的 N 与 A 融合在一起；
+# N 的右斜边与 A 的左斜边共用同一条主笔画，A 的横杠从这条共用边伸出。
+# 黑底白线；整个字标（含线宽）按原版 60% 缩小，居中留白。
+$MarkScale = 0.6
+# 原版坐标围绕 (128,128) 整体乘以 0.6 后的结果。
+$NPoints = @(@(75.2, 182.0), @(102.8, 72.8), @(122.0, 182.0), @(158.0, 72.8))
+$APoints = @(@(122.0, 182.0), @(158.0, 72.8), @(188.0, 182.0))
 
-function New-JimiPngBytes([int]$Size) {
-  $bmp = [System.Drawing.Bitmap]::new($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
+function New-NaviBitmap([int]$Size) {
+  if ($Size -lt 16) { throw "Size $Size is too small." }
+
+  # 先用固定 1024 级别的超采样画布绘制矢量线条，再高质量缩到目标尺寸。
+  [int]$ss = [Math]::Max(4, [int][Math]::Ceiling(1024.0 / $Size))
+  [int]$masterSize = $Size * $ss
+  [single]$k = [single]($masterSize / 256.0)
+
+  $master = [System.Drawing.Bitmap]::new($masterSize, $masterSize, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($master)
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
   $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-  $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-  $g.Clear([System.Drawing.Color]::Transparent)
+  $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+  $g.Clear([System.Drawing.Color]::FromArgb(255, 0, 0, 0))
 
-  [single]$s = [single]$Size / 256.0
-  [single]$pad = 14 * $s
-  $rect = [System.Drawing.RectangleF]::new($pad, $pad, [single]($Size - 2 * $pad), [single]($Size - 2 * $pad))
+  # 最终像素里的线宽：原版为 3.75% / 最小约 1.55px，整体按 60% 同步缩放。
+  [single]$ratio = if ($Size -le 32) { 0.046 } else { 0.0375 }
+  [single]$strokeFinal = [Math]::Max([single]($Size * $ratio), [single]1.55) * $MarkScale
+  [single]$strokeMaster = [single]($strokeFinal * $ss)
 
-  # 圆角方形底色：简洁的蓝色渐变，不使用星光/光球元素。
-  [single]$radius = 58 * $s
-  [single]$d = $radius * 2
-  [single]$x1 = $rect.X
-  [single]$y1 = $rect.Y
-  [single]$x2 = $rect.Right - $d
-  [single]$y2 = $rect.Bottom - $d
-  $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
-  $path.AddArc($x1, $y1, $d, $d, [single]180, [single]90)
-  $path.AddArc($x2, $y1, $d, $d, [single]270, [single]90)
-  $path.AddArc($x2, $y2, $d, $d, [single]0, [single]90)
-  $path.AddArc($x1, $y2, $d, $d, [single]90, [single]90)
-  $path.CloseFigure()
-  $c1 = [System.Drawing.Color]::FromArgb(255, 64, 132, 255)
-  $c2 = [System.Drawing.Color]::FromArgb(255, 30, 86, 214)
-  $bg = [System.Drawing.Drawing2D.LinearGradientBrush]::new($rect, $c1, $c2, [single]135)
-  $g.FillPath($bg, $path)
-  $bg.Dispose()
-  $path.Dispose()
+  $lineColor = [System.Drawing.Color]::FromArgb(255, 255, 255, 255)
+  $pen = [System.Drawing.Pen]::new($lineColor, $strokeMaster)
+  $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+  $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+  $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
 
-  # 白色 J 字母
-  $family = [System.Drawing.FontFamily]::new('Segoe UI')
-  $style = [System.Drawing.FontStyle]::Bold
-  if (-not $family.IsStyleAvailable($style)) { $family = [System.Drawing.FontFamily]::new('Arial') }
-  $font = [System.Drawing.Font]::new($family, [single](146 * $s), $style, [System.Drawing.GraphicsUnit]::Pixel)
-  $fmt = [System.Drawing.StringFormat]::new()
-  $fmt.Alignment = [System.Drawing.StringAlignment]::Center
-  $fmt.LineAlignment = [System.Drawing.StringAlignment]::Center
-  $fmt.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
-  $textRect = [System.Drawing.RectangleF]::new(0, [single](-6 * $s), [single]$Size, [single]$Size)
-  $brush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 250, 252, 255))
-  $g.DrawString('J', $font, $brush, $textRect, $fmt)
-  $brush.Dispose(); $fmt.Dispose(); $font.Dispose(); $family.Dispose()
+  function New-Points([object[]]$pts) {
+    $arr = [System.Drawing.PointF[]]::new($pts.Count)
+    for ($i = 0; $i -lt $pts.Count; $i++) {
+      $arr[$i] = [System.Drawing.PointF]::new([single]($pts[$i][0] * $k), [single]($pts[$i][1] * $k))
+    }
+    return ,$arr
+  }
 
+  $nPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
+  $nPath.AddLines((New-Points $NPoints))
+  $g.DrawPath($pen, $nPath)
+  $nPath.Dispose()
+
+  $aPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
+  $aPath.AddLines((New-Points $APoints))
+  $g.DrawPath($pen, $aPath)
+  $aPath.Dispose()
+
+  # A 的横杠：从共用斜边到右斜边，平头端点藏在笔画内部（按 60% 比例）。
+  [single]$yBar = 138.8
+  [single]$t = ($yBar - 72.8) / (182.0 - 72.8)
+  [single]$xShared = 158.0 + (122.0 - 158.0) * $t
+  [single]$xRight = 158.0 + (188.0 - 158.0) * $t
+  $barPen = [System.Drawing.Pen]::new($lineColor, $strokeMaster)
+  $barPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Flat
+  $barPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Flat
+  $g.DrawLine($barPen, [single]($xShared * $k), [single]($yBar * $k), [single]($xRight * $k), [single]($yBar * $k))
+  $barPen.Dispose()
+  $pen.Dispose()
+
+  $final = [System.Drawing.Bitmap]::new($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g2 = [System.Drawing.Graphics]::FromImage($final)
+  $g2.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+  $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $g2.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $g2.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+  $g2.DrawImage($master, 0, 0, $Size, $Size)
+  $g2.Dispose()
+  $g.Dispose()
+  $master.Dispose()
+  return $final
+}
+
+function New-NaviPngBytes([int]$Size) {
+  $bmp = New-NaviBitmap $Size
   $ms = [System.IO.MemoryStream]::new()
   $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
   [byte[]]$bytes = $ms.ToArray()
-  $ms.Dispose(); $g.Dispose(); $bmp.Dispose()
+  $ms.Dispose()
+  $bmp.Dispose()
   return ,$bytes
 }
 
+function Write-IcoFile([string]$Path, [int[]]$Sizes) {
+  $images = @()
+  foreach ($sz in $Sizes) {
+    $images += [pscustomobject]@{ Size = $sz; Data = (New-NaviPngBytes $sz) }
+  }
+  $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Create)
+  $bw = [System.IO.BinaryWriter]::new($fs)
+  $bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$images.Count)
+  [int]$offset = 6 + 16 * $images.Count
+  foreach ($img in $images) {
+    [int]$sz = [int]$img.Size
+    [byte[]]$data = $img.Data
+    [byte]$dim = if ($sz -ge 256) { [byte]0 } else { [byte]$sz }
+    $bw.Write($dim); $bw.Write($dim); $bw.Write([byte]0); $bw.Write([byte]0)
+    $bw.Write([uint16]1); $bw.Write([uint16]32)
+    $bw.Write([uint32]$data.Length); $bw.Write([uint32]$offset)
+    $offset += $data.Length
+  }
+  foreach ($img in $images) { $bw.Write([byte[]]$img.Data) }
+  $bw.Flush(); $fs.Dispose()
+}
+
 foreach ($size in @(256, 128, 64, 32)) {
-  [byte[]]$bytes = New-JimiPngBytes $size
+  [byte[]]$bytes = New-NaviPngBytes $size
   [System.IO.File]::WriteAllBytes((Join-Path $OutDir "icon-$size.png"), $bytes)
   if ($size -eq 256) { [System.IO.File]::WriteAllBytes((Join-Path $OutDir 'icon.png'), $bytes) }
   if ($size -eq 32) { [System.IO.File]::WriteAllBytes((Join-Path $OutDir 'tray.png'), $bytes) }
 }
 
-$sizes = @(256, 64, 48, 32, 24, 16)
-$images = @()
-foreach ($sz in $sizes) {
-  [byte[]]$data = New-JimiPngBytes $sz
-  $images += [pscustomobject]@{ Size = $sz; Data = $data }
-}
-
-$icoPath = Join-Path $OutDir 'icon.ico'
-$fs = [System.IO.File]::Open($icoPath, [System.IO.FileMode]::Create)
-$bw = [System.IO.BinaryWriter]::new($fs)
-$bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$images.Count)
-$offset = 6 + 16 * $images.Count
-foreach ($img in $images) {
-  $sz = [int]$img.Size
-  [byte[]]$data = $img.Data
-  $dim = if ($sz -ge 256) { [byte]0 } else { [byte]$sz }
-  $bw.Write($dim); $bw.Write($dim); $bw.Write([byte]0); $bw.Write([byte]0)
-  $bw.Write([uint16]1); $bw.Write([uint16]32)
-  $bw.Write([uint32]$data.Length); $bw.Write([uint32]$offset)
-  $offset += $data.Length
-}
-foreach ($img in $images) { $bw.Write([byte[]]$img.Data) }
-$bw.Flush(); $fs.Dispose()
-Copy-Item (Join-Path $OutDir 'icon.ico') (Join-Path $OutDir 'tray.ico') -Force
-Write-Output "Icons generated in $OutDir"
+# 应用图标与托盘图标分别给足常用 DPI 尺寸，每个尺寸单独做细线可读性优化。
+Write-IcoFile (Join-Path $OutDir 'icon.ico') @(256, 128, 64, 48, 40, 32, 24, 20, 16)
+Write-IcoFile (Join-Path $OutDir 'tray.ico') @(64, 48, 40, 32, 24, 20, 16)
+Write-Output "Thin-line N+A icons generated in $OutDir"

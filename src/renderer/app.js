@@ -3,6 +3,13 @@
 
   var api = window.desktopAPI;
   var esc = window.escapeHtml;
+  var THEME_IDS = { cmd: true, dos: true };
+
+  function applyTheme(theme) {
+    var id = THEME_IDS[theme] ? theme : 'cmd';
+    document.documentElement.setAttribute('data-theme', id);
+  }
+  applyTheme('cmd');
 
   var els = {};
   var state = {
@@ -165,7 +172,7 @@
       + (d.permission.id === 'restricted' && d.allowedDirectory ? '（' + d.allowedDirectory + '）' : '')
       + ' — ' + (d.permission.description || '');
     els.statusDot.className = 'status-dot' + (running ? ' busy' : (d.ready ? '' : ' warn'));
-    if (d.isWeb && !d.p.baseUrl) els.input.placeholder = '网页额度反代服务未启动，请重启 Jimi…';
+    if (d.isWeb && !d.p.baseUrl) els.input.placeholder = '网页额度反代服务未启动，请重启 Navi…';
     else if (!d.p.baseUrl) els.input.placeholder = '先到设置填写接口地址…';
     else if (!d.model) els.input.placeholder = '先到设置选择模型…';
     else if (d.isWeb && !d.webLoggedIn) els.input.placeholder = '先到设置登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号…';
@@ -831,10 +838,12 @@
     var prevProvider = state.settings && state.settings.provider;
     var prevPermission = state.settings && state.settings.permissionMode;
     state.settings = settings;
+    applyTheme(settings && settings.theme);
     try {
       var fresh = await api.getState();
       if (fresh) {
         state.settings = fresh.settings || state.settings;
+        applyTheme(state.settings && state.settings.theme);
         state.catalog = fresh.catalog || state.catalog;
         state.webVendors = fresh.webVendors || state.webVendors;
         state.thinkingOptions = fresh.thinkingOptions || state.thinkingOptions;
@@ -991,7 +1000,7 @@
   async function saveViewerImage() {
     if (!state.viewerImage) return;
     try {
-      var res = await api.saveImage(state.viewerImage.dataUrl, state.viewerImage.name || 'jimi-image');
+      var res = await api.saveImage(state.viewerImage.dataUrl, state.viewerImage.name || 'navi-image');
       if (!res || !res.ok) showToast((res && res.error) || '保存图片失败。', 3200);
       else if (res.canceled) { /* user canceled */ }
       else showToast('图片已保存：' + trimText(res.path || '', 40), 2600);
@@ -1108,7 +1117,7 @@
       var dt = event.dataTransfer;
       if (!dt) return false;
       var types = Array.prototype.slice.call(dt.types || []);
-      return types.indexOf('Files') !== -1 || types.indexOf('application/x-jimi-paths') !== -1;
+      return types.indexOf('Files') !== -1 || types.indexOf('application/x-navi-paths') !== -1;
     }
     window.addEventListener('dragenter', function (event) {
       if (!isFileDrag(event)) return;
@@ -1157,7 +1166,7 @@
       } catch (_) { /* ignore */ }
       if (!paths.length) {
         try {
-          var raw = dt.getData('application/x-jimi-paths');
+          var raw = dt.getData('application/x-navi-paths');
           if (raw) {
             var parsed = JSON.parse(raw);
             if (Array.isArray(parsed)) paths = parsed.filter(function (x) { return typeof x === 'string' && x.trim(); });
@@ -1362,6 +1371,7 @@
     try {
       var initial = await api.getState();
       state.settings = initial.settings;
+      applyTheme(state.settings && state.settings.theme);
       state.catalog = initial.catalog || [];
       state.webVendors = initial.webVendors || [];
       state.thinkingOptions = initial.thinkingOptions || [];

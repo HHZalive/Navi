@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$OutPath,
   [Parameter(Mandatory = $true)][string]$ResultPath,
-  [string]$Exclude = 'Jimi',
+  [string]$Exclude = 'Navi',
   [int]$MaxText = 12000
 )
 
@@ -20,12 +20,12 @@ try {
   Add-Type -AssemblyName UIAutomationTypes
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
 
-  if (-not ('JimiWin' -as [type])) {
+  if (-not ('NaviWin' -as [type])) {
     Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public class JimiWin {
+public class NaviWin {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr hWnd);
@@ -44,14 +44,14 @@ public class JimiWin {
 }
 '@
   }
-  try { [void][JimiWin]::SetProcessDPIAware() } catch { }
+  try { [void][NaviWin]::SetProcessDPIAware() } catch { }
 
   $procCache = @{}
   function Get-VirtualScreenRect() {
-    $vx = [JimiWin]::GetSystemMetrics(76)
-    $vy = [JimiWin]::GetSystemMetrics(77)
-    $vw = [JimiWin]::GetSystemMetrics(78)
-    $vh = [JimiWin]::GetSystemMetrics(79)
+    $vx = [NaviWin]::GetSystemMetrics(76)
+    $vy = [NaviWin]::GetSystemMetrics(77)
+    $vw = [NaviWin]::GetSystemMetrics(78)
+    $vh = [NaviWin]::GetSystemMetrics(79)
     if ($vw -le 0 -or $vh -le 0) {
       try {
         $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -71,29 +71,29 @@ public class JimiWin {
 
   function Get-WindowInfo([IntPtr]$hwnd) {
     if ($hwnd -eq [IntPtr]::Zero) { return $null }
-    if (-not [JimiWin]::IsWindowVisible($hwnd)) { return $null }
-    if ([JimiWin]::IsIconic($hwnd)) { return $null }
+    if (-not [NaviWin]::IsWindowVisible($hwnd)) { return $null }
+    if ([NaviWin]::IsIconic($hwnd)) { return $null }
     try {
       $cloaked = 0
-      $hr = [JimiWin]::DwmGetWindowAttribute($hwnd, 14, [ref]$cloaked, 4)
+      $hr = [NaviWin]::DwmGetWindowAttribute($hwnd, 14, [ref]$cloaked, 4)
       if ($hr -eq 0 -and $cloaked -ne 0) { return $null }
     } catch { }
     $sb = New-Object System.Text.StringBuilder 1024
-    [void][JimiWin]::GetWindowText($hwnd, $sb, 1024)
+    [void][NaviWin]::GetWindowText($hwnd, $sb, 1024)
     $title = $sb.ToString().Trim()
     if (-not $title) { return $null }
     $cls = New-Object System.Text.StringBuilder 256
-    [void][JimiWin]::GetClassName($hwnd, $cls, 256)
+    [void][NaviWin]::GetClassName($hwnd, $cls, 256)
     $clsName = $cls.ToString()
     if ($clsName -match 'ConsoleWindow|Shell_TrayWnd|Progman|WorkerW|Shell_SecondaryTrayWnd') { return $null }
-    $style = [JimiWin]::GetWindowLongPtr($hwnd, -20).ToInt64()
+    $style = [NaviWin]::GetWindowLongPtr($hwnd, -20).ToInt64()
     if (($style -band 0x80) -ne 0) { return $null }
     $procId = [uint32]0
-    [void][JimiWin]::GetWindowThreadProcessId($hwnd, [ref]$procId)
+    [void][NaviWin]::GetWindowThreadProcessId($hwnd, [ref]$procId)
     $procName = Get-ProcName $procId
     if (-not $procName -or $procName -eq $Exclude -or $procName -eq 'powershell' -or $procName -eq 'pwsh') { return $null }
-    $rect = New-Object JimiWin+RECT
-    [void][JimiWin]::GetWindowRect($hwnd, [ref]$rect)
+    $rect = New-Object NaviWin+RECT
+    [void][NaviWin]::GetWindowRect($hwnd, [ref]$rect)
     $w = $rect.Right - $rect.Left
     $h = $rect.Bottom - $rect.Top
     $vr = Get-VirtualScreenRect
@@ -108,21 +108,21 @@ public class JimiWin {
   }
 
   function Find-TargetWindow() {
-    $fg = [JimiWin]::GetForegroundWindow()
+    $fg = [NaviWin]::GetForegroundWindow()
     $fgInfo = Get-WindowInfo $fg
     if ($null -ne $fgInfo) { return $fgInfo }
     if ($fg -ne [IntPtr]::Zero) {
       $cls = New-Object System.Text.StringBuilder 256
-      [void][JimiWin]::GetClassName($fg, $cls, 256)
+      [void][NaviWin]::GetClassName($fg, $cls, 256)
       if ($cls.ToString() -match '^(Progman|WorkerW|SHELLDLL_DefView|SysListView32|Shell_TrayWnd|Shell_SecondaryTrayWnd)$') {
         return New-DesktopTarget
       }
     }
-    $hwnd = [JimiWin]::GetTopWindow([IntPtr]::Zero)
+    $hwnd = [NaviWin]::GetTopWindow([IntPtr]::Zero)
     while ($hwnd -ne [IntPtr]::Zero) {
       $candidate = Get-WindowInfo $hwnd
       if ($null -ne $candidate) { return $candidate }
-      $hwnd = [JimiWin]::GetWindow($hwnd, 2)
+      $hwnd = [NaviWin]::GetWindow($hwnd, 2)
     }
     return New-DesktopTarget
   }

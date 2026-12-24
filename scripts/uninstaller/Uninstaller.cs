@@ -8,14 +8,14 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("卸载 Jimi")]
-[assembly: AssemblyDescription("卸载 Jimi 并清理本机配置、API Key、对话记录、屏幕缓存与开机自启")]
-[assembly: AssemblyProduct("Jimi")]
-[assembly: AssemblyCompany("Jimi")]
+[assembly: AssemblyTitle("卸载 Navi")]
+[assembly: AssemblyDescription("卸载 Navi 并清理本机配置、API Key、对话记录、屏幕缓存与开机自启")]
+[assembly: AssemblyProduct("Navi")]
+[assembly: AssemblyCompany("Navi")]
 [assembly: AssemblyVersion("1.0.1.0")]
 [assembly: AssemblyFileVersion("1.0.1.0")]
 
-namespace JimiUninstaller
+namespace NaviUninstaller
 {
     static class Program
     {
@@ -41,31 +41,31 @@ namespace JimiUninstaller
             {
                 // 隔离测试模式：所有目标都映射到 sandbox 目录，不碰真实用户配置、注册表与进程。
                 string root = Path.GetFullPath(sandbox);
-                roamingDir = Path.Combine(Path.Combine(root, "Roaming"), "Jimi");
-                localRoot = Path.Combine(Path.Combine(root, "Local"), "Jimi");
+                roamingDir = Path.Combine(Path.Combine(root, "Roaming"), "Navi");
+                localRoot = Path.Combine(Path.Combine(root, "Local"), "Navi");
                 desktopDir = Path.Combine(root, "Desktop");
                 commonDesktopDir = Path.Combine(root, "PublicDesktop");
                 programsDir = Path.Combine(root, "Programs");
-                tempAutomation = Path.Combine(Path.Combine(root, "Temp"), "JimiAutomation");
+                tempAutomation = Path.Combine(Path.Combine(root, "Temp"), "NaviAutomation");
             }
             else
             {
-                roamingDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Jimi");
-                localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Jimi");
+                roamingDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Navi");
+                localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Navi");
                 desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 commonDesktopDir = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
                 programsDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-                tempAutomation = Path.Combine(Path.GetTempPath(), "JimiAutomation");
+                tempAutomation = Path.Combine(Path.GetTempPath(), "NaviAutomation");
             }
 
             if (!silent)
             {
-                string msg = "确定要卸载 Jimi 并清除所有本机数据吗？\r\n\r\n将执行：\r\n" +
-                    "• 结束正在运行的 Jimi\r\n" +
+                string msg = "确定要卸载 Navi 并清除所有本机数据吗？\r\n\r\n将执行：\r\n" +
+                    "• 结束正在运行的 Navi\r\n" +
                     "• 删除应用数据（加密 API Key、对话记录、屏幕截图与缓存）\r\n" +
                     "• 删除开机自启项和桌面快捷方式\r\n" +
-                    "• 删除已安装副本以及本目录中的 Jimi 程序文件\r\n\r\n此操作不可撤销。";
-                DialogResult answer = MessageBox.Show(msg, "卸载 Jimi", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                    "• 删除已安装副本以及本目录中的 Navi 程序文件\r\n\r\n此操作不可撤销。";
+                DialogResult answer = MessageBox.Show(msg, "卸载 Navi", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (answer != DialogResult.Yes) return 0;
             }
 
@@ -73,7 +73,7 @@ namespace JimiUninstaller
 
             if (!testMode)
             {
-                StopJimi(errors);
+                StopNavi(errors);
                 RemoveStartupEntries(errors);
             }
 
@@ -93,12 +93,12 @@ namespace JimiUninstaller
             {
                 if (errors.Count == 0)
                 {
-                    MessageBox.Show("Jimi 已卸载完成。\r\n\r\n本机 API Key、对话记录、屏幕截图缓存、开机自启项和程序文件均已清除。", "卸载 Jimi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Navi 已卸载完成。\r\n\r\n本机 API Key、对话记录、屏幕截图缓存、开机自启项和程序文件均已清除。", "卸载 Navi", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
                 {
                     MessageBox.Show("卸载完成，但以下项目未能完全清除：\r\n\r\n" + string.Join("\r\n", errors.ToArray()) +
-                        "\r\n\r\n请先确认 Jimi 已退出，然后重新运行 Uninstall.exe。", "卸载 Jimi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        "\r\n\r\n请先确认 Navi 已退出，然后重新运行 Uninstall.exe。", "卸载 Navi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
 
@@ -114,13 +114,13 @@ namespace JimiUninstaller
             return p.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
 
-        static void StopJimi(List<string> errors)
+        static void StopNavi(List<string> errors)
         {
             DateTime deadline = DateTime.UtcNow.AddSeconds(8);
             while (DateTime.UtcNow < deadline)
             {
                 Process[] procs;
-                try { procs = Process.GetProcessesByName("Jimi"); }
+                try { procs = Process.GetProcessesByName("Navi"); }
                 catch { procs = new Process[0]; }
                 if (procs.Length == 0) return;
                 foreach (Process p in procs)
@@ -132,9 +132,9 @@ namespace JimiUninstaller
             }
             try
             {
-                if (Process.GetProcessesByName("Jimi").Length > 0)
+                if (Process.GetProcessesByName("Navi").Length > 0)
                 {
-                    errors.Add("仍有 Jimi 进程未能结束，请先从托盘退出 Jimi 后重新运行卸载器");
+                    errors.Add("仍有 Navi 进程未能结束，请先从托盘退出 Navi 后重新运行卸载器");
                 }
             }
             catch { }
@@ -181,18 +181,18 @@ namespace JimiUninstaller
 
         static void RemoveShortcuts(string desktopDir, string commonDesktopDir, string programsDir, List<string> errors)
         {
-            DeleteFileWithRetry(Path.Combine(desktopDir, "Jimi.lnk"), errors, "桌面快捷方式");
+            DeleteFileWithRetry(Path.Combine(desktopDir, "Navi.lnk"), errors, "桌面快捷方式");
             if (!string.IsNullOrEmpty(commonDesktopDir))
             {
-                DeleteFileWithRetry(Path.Combine(commonDesktopDir, "Jimi.lnk"), errors, "公共桌面快捷方式");
+                DeleteFileWithRetry(Path.Combine(commonDesktopDir, "Navi.lnk"), errors, "公共桌面快捷方式");
             }
             if (!string.IsNullOrEmpty(programsDir))
             {
-                DeleteFileWithRetry(Path.Combine(programsDir, "Jimi.lnk"), errors, "开始菜单快捷方式");
-                DeleteFileWithRetry(Path.Combine(Path.Combine(programsDir, "Jimi"), "Jimi.lnk"), errors, "开始菜单快捷方式");
+                DeleteFileWithRetry(Path.Combine(programsDir, "Navi.lnk"), errors, "开始菜单快捷方式");
+                DeleteFileWithRetry(Path.Combine(Path.Combine(programsDir, "Navi"), "Navi.lnk"), errors, "开始菜单快捷方式");
                 try
                 {
-                    string dir = Path.Combine(programsDir, "Jimi");
+                    string dir = Path.Combine(programsDir, "Navi");
                     if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir, false);
                 }
                 catch { }
@@ -210,12 +210,12 @@ namespace JimiUninstaller
                         string[] names = key.GetValueNames();
                         foreach (string name in names)
                         {
-                            bool nameMatch = name.Equals("com.jimi.assistant", StringComparison.OrdinalIgnoreCase)
-                                || name.Equals("Jimi", StringComparison.OrdinalIgnoreCase)
-                                || name.Equals("jimi-assistant", StringComparison.OrdinalIgnoreCase);
+                            bool nameMatch = name.Equals("com.navi.assistant", StringComparison.OrdinalIgnoreCase)
+                                || name.Equals("Navi", StringComparison.OrdinalIgnoreCase)
+                                || name.Equals("navi-assistant", StringComparison.OrdinalIgnoreCase);
                             string val = string.Empty;
                             try { val = Convert.ToString(key.GetValue(name)) ?? string.Empty; } catch { }
-                            bool valMatch = val.IndexOf("Jimi.exe", StringComparison.OrdinalIgnoreCase) >= 0
+                            bool valMatch = val.IndexOf("Navi.exe", StringComparison.OrdinalIgnoreCase) >= 0
                                 && val.IndexOf("--autostart", StringComparison.OrdinalIgnoreCase) >= 0;
                             if (nameMatch || valMatch)
                             {
@@ -229,7 +229,7 @@ namespace JimiUninstaller
                 {
                     if (approved != null)
                     {
-                        foreach (string name in new string[] { "com.jimi.assistant", "Jimi" })
+                        foreach (string name in new string[] { "com.navi.assistant", "Navi" })
                         {
                             try { approved.DeleteValue(name, false); } catch { }
                         }
@@ -246,7 +246,7 @@ namespace JimiUninstaller
         {
             string name = Path.GetFileName(baseDir);
             if (string.IsNullOrEmpty(name)) return false;
-            return Regex.IsMatch(name, @"^Jimi([\s._-].*)?$", RegexOptions.IgnoreCase);
+            return Regex.IsMatch(name, @"^Navi([\s._-].*)?$", RegexOptions.IgnoreCase);
         }
 
         static void ScheduleSelfCleanup(string baseDir, List<string> errors)
@@ -254,14 +254,14 @@ namespace JimiUninstaller
             List<string> commands = new List<string>();
             if (IsDedicatedBaseDir(baseDir))
             {
-                // 仅当本目录本身就是 Jimi 的安装/解压目录时才整目录删除，避免误删“下载”等公共目录。
+                // 仅当本目录本身就是 Navi 的安装/解压目录时才整目录删除，避免误删“下载”等公共目录。
                 commands.Add("rmdir /s /q \"" + baseDir + "\"");
             }
             else
             {
-                string appDir = Path.Combine(baseDir, "Jimi-win32-x64");
+                string appDir = Path.Combine(baseDir, "Navi-win32-x64");
                 if (Directory.Exists(appDir)) commands.Add("rmdir /s /q \"" + appDir + "\"");
-                string launcher = Path.Combine(baseDir, "Jimi.exe");
+                string launcher = Path.Combine(baseDir, "Navi.exe");
                 if (File.Exists(launcher)) commands.Add("del /f /q \"" + launcher + "\"");
                 string self = Path.Combine(baseDir, "Uninstall.exe");
                 if (File.Exists(self)) commands.Add("del /f /q \"" + self + "\"");

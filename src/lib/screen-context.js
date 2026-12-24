@@ -116,7 +116,7 @@ function captureScreenContext({ dataDir, isTestMode = false, timeoutMs = 9000 } 
         '-File', scriptPath,
         '-OutPath', shotPath,
         '-ResultPath', resultPath,
-        '-Exclude', 'Jimi',
+        '-Exclude', 'Navi',
         '-MaxText', '12000',
       ], { windowsHide: true, stdio: 'ignore' });
 
@@ -156,7 +156,7 @@ function buildScreenContextBlock(ctx, userText, options = {}) {
   if (!title || (!url && !pageText && !hasShot)) return '';
   const lines = [
     '[当前屏幕上下文]',
-    '说明：以下内容是 Jimi 在用户要求查看屏幕时（或开启每条消息自动读取时）读取的屏幕上下文（窗口信息 + 覆盖所有显示器的完整虚拟桌面截图），请直接据此回答，不要让用户再重复贴网址、正文或截图。',
+    '说明：以下内容是 Navi 在用户要求查看屏幕时（或开启每条消息自动读取时）读取的屏幕上下文（窗口信息 + 覆盖所有显示器的完整虚拟桌面截图），请直接据此回答，不要让用户再重复贴网址、正文或截图。',
     `窗口标题：${title}`,
   ];
   if (ctx.processName) lines.push(`应用：${ctx.processName}`);

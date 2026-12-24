@@ -17,7 +17,7 @@
 - [ ] `npm test`
 - [ ] `npm run test:images`
 - [ ] `npm run test:web`
-- [ ] `npm run test:e2e`（运行前已先从托盘退出正在运行的 Jimi）
+- [ ] `npm run test:e2e`（运行前已先从托盘退出正在运行的 Navi）
 - [ ] 仅修改文档/模板，无需运行测试
 
 ## 检查清单

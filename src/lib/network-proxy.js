@@ -48,7 +48,7 @@ function parseProxyServer(raw) {
 }
 
 function envProxyUrl(env = process.env) {
-  for (const name of ['JIMI_WEB_PROXY', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'HTTP_PROXY', 'http_proxy']) {
+  for (const name of ['NAVI_WEB_PROXY', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'HTTP_PROXY', 'http_proxy']) {
     const url = normalizeProxyUrl(env[name]);
     if (url) return url;
   }
@@ -174,7 +174,7 @@ function createProxyFetch(proxyUrl, baseFetch = globalThis.fetch) {
 
 /**
  * 每次请求都向 resolver 确认当前代理；选路失败时强制重新探测并重试一次。
- * VPN 在 Jimi 运行期间重连换端口时不需要重启 Jimi，Claude 的 Node 请求会自动恢复。
+ * VPN 在 Navi 运行期间重连换端口时不需要重启 Navi，Claude 的 Node 请求会自动恢复。
  */
 function createDynamicProxyFetch(resolver, baseFetch = globalThis.fetch) {
   let currentUrl = '';

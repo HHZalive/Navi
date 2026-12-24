@@ -196,7 +196,7 @@ function looksLikeChallenge(state) {
 
 class GeminiWebPage {
   constructor(options = {}) {
-    this.partition = String(options.partition || 'persist:jimi-web-gemini');
+    this.partition = String(options.partition || 'persist:navi-web-gemini');
     this.getAppUrl = typeof options.getAppUrl === 'function' ? options.getAppUrl : () => GEMINI_WEB_ORIGIN;
     this.userAgent = String(options.userAgent || '');
     this.onError = typeof options.onError === 'function' ? options.onError : () => {};
@@ -215,7 +215,7 @@ class GeminiWebPage {
       height: 900,
       show: false,
       skipTaskbar: true,
-      title: 'Jimi · Gemini 网页会话',
+      title: 'Navi · Gemini 网页会话',
       webPreferences: {
         partition: this.partition,
         contextIsolation: true,
@@ -248,7 +248,7 @@ class GeminiWebPage {
       if (state) {
         last = state;
         if (looksLikeLogin(state)) {
-          throw geminiPageError('Gemini 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录 Gemini。', 401, 'WEB_AUTH_REQUIRED');
+          throw geminiPageError('Gemini 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 Gemini。', 401, 'WEB_AUTH_REQUIRED');
         }
         if (predicate(state)) return state;
       }
@@ -275,7 +275,7 @@ class GeminiWebPage {
       if (signal && signal.aborted) throw abortError();
       const state = await this._state();
       if (looksLikeChallenge(state)) {
-        throw geminiPageError('Gemini 网页要求人机验证，请在 Jimi 的 Gemini 登录窗口打开 gemini.google.com 完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+        throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 的 Gemini 登录窗口打开 gemini.google.com 完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
       }
       throw err;
     }
@@ -306,7 +306,7 @@ class GeminiWebPage {
     try {
       const initial = await this._loadFresh(signal);
       if (looksLikeChallenge(initial)) {
-        throw geminiPageError('Gemini 网页面显示了人机验证，请在 Jimi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+        throw geminiPageError('Gemini 网页面显示了人机验证，请在 Navi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
       }
       const before = { assistantCount: initial.assistantCount };
       await this.worker.webContents.executeJavaScript(DISMISS_BLOCKERS_SCRIPT, true).catch(() => '');
@@ -341,7 +341,7 @@ class GeminiWebPage {
       }
       if (!started || (!started.stop && started.assistantCount <= before.assistantCount && started.editorText)) {
         const state = await this._state();
-        if (looksLikeChallenge(state)) throw geminiPageError('Gemini 网页要求人机验证，请在 Jimi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+        if (looksLikeChallenge(state)) throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
         throw geminiPageError(`Gemini 网页没有开始回复（发送按钮：${clickResult}），可能页面结构变化、账号额度受限或需要验证；请在登录窗口打开 Gemini 检查后重试。`, 502, 'WEB_GEMINI_NOT_STARTED');
       }
       const deadline = Date.now() + 240000;
@@ -354,7 +354,7 @@ class GeminiWebPage {
         const state = await this._state();
         if (!state) continue;
         if (looksLikeChallenge(state)) {
-          throw geminiPageError('Gemini 网页要求人机验证，请在 Jimi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+          throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
         }
         const text = String(state.text || '').trim();
         if (text && text !== previousText) {

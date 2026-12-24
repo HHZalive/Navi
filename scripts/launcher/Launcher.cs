@@ -10,12 +10,12 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace JimiLauncher
+namespace NaviLauncher
 {
     static class Program
     {
-        internal const string AppName = "Jimi";
-        internal const string PipeName = "Jimi-Tray-v1";
+        internal const string AppName = "Navi";
+        internal const string PipeName = "Navi-Tray-v1";
         internal const string IpcPrefix = "__DA_IPC__";
         internal static readonly object LogLock = new object();
         internal static readonly object WriteLock = new object();
@@ -251,7 +251,7 @@ namespace JimiLauncher
             if (trayReady) return;
             trayReady = true;
             // 托盘统一由 Electron 主进程的 Tray API 创建和重建；启动器不再注册第二个 WinForms NotifyIcon，
-            // 避免外部 NotifyIcon 未显示时看起来“没有托盘图标”，或出现两个 Jimi 图标。
+            // 避免外部 NotifyIcon 未显示时看起来“没有托盘图标”，或出现两个 Navi 图标。
             Program.Log("tray handled by Electron main");
         }
 
@@ -332,7 +332,7 @@ namespace JimiLauncher
                 connectTimer.Stop();
                 Program.Log("pipe connected");
                 SendCommand("__hello__");
-                readThread = new Thread(ReadLoop) { IsBackground = true, Name = "JimiPipeReader" };
+                readThread = new Thread(ReadLoop) { IsBackground = true, Name = "NaviPipeReader" };
                 readThread.Start();
             }
             catch

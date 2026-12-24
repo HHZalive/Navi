@@ -4,9 +4,9 @@
  * 外部受支持浏览器登录（用于 GPT / Claude / Gemini 的 Google OAuth 登录）。
  *
  * Google 不允许在 Electron 这类内嵌 Chromium 中完成账号登录。这里改为启动本机
- * 安装的真实 Chrome / Edge，使用 Jimi 专用 profile 和临时回环调试端口让用户
+ * 安装的真实 Chrome / Edge，使用 Navi 专用 profile 和临时回环调试端口让用户
  * 手工登录；登录完成后通过 CDP 读取该服务域的 Cookie，再导入 Electron 的
- * persist:jimi-web-<vendor> 分区，后续网页反代与隐藏页面继续复用原逻辑。
+ * persist:navi-web-<vendor> 分区，后续网页反代与隐藏页面继续复用原逻辑。
  */
 
 const fs = require('fs');
@@ -32,8 +32,8 @@ function browserCandidates(env = process.env) {
   const pf86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
   const local = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const list = [];
-  if (env.JIMI_EXTERNAL_BROWSER) {
-    list.push({ path: String(env.JIMI_EXTERNAL_BROWSER), name: '指定浏览器' });
+  if (env.NAVI_EXTERNAL_BROWSER) {
+    list.push({ path: String(env.NAVI_EXTERNAL_BROWSER), name: '指定浏览器' });
   }
   list.push(
     { path: path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'), name: 'Google Chrome' },
@@ -300,7 +300,7 @@ class ExternalLoginSession {
 
   async start() {
     if (!this.browserPath) throw new Error('没有可用的系统浏览器路径');
-    if (!this.dataDir) throw new Error('Jimi 数据目录不可用');
+    if (!this.dataDir) throw new Error('Navi 数据目录不可用');
     this.profileDir = externalProfileDir(this.dataDir, this.vendorId);
     fs.mkdirSync(this.profileDir, { recursive: true });
     this.port = await getFreePort();
@@ -314,7 +314,7 @@ class ExternalLoginSession {
       '--window-size=1180,820',
       '--new-window',
     ];
-    // 外部 Chrome / Edge 是独立进程，不会继承 Jimi 的 Node 代理或隐藏窗口代理；
+    // 外部 Chrome / Edge 是独立进程，不会继承 Navi 的 Node 代理或隐藏窗口代理；
     // VPN 开启系统代理时它原本可用，但 iKuuuVPN 这类只开本地端口的场景必须显式指定。
     if (this.proxyUrl) args.push(`--proxy-server=${this.proxyUrl}`);
     args.push(this.loginUrl);

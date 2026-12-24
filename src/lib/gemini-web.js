@@ -31,7 +31,7 @@ function geminiError(message, status = 502, code = 'WEB_UPSTREAM') {
 }
 
 function authError() {
-  return geminiError('Gemini 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录 Gemini。', 401, 'WEB_AUTH_REQUIRED');
+  return geminiError('Gemini 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 Gemini。', 401, 'WEB_AUTH_REQUIRED');
 }
 
 function extractFromHtml(name, html) {

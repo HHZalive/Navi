@@ -137,7 +137,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:8080/v1',
     defaultModel: 'local-model',
     modelPlaceholder: 'local-model 或点击“获取模型”',
-    hint: '启动 llama-server -m 模型.gguf --port 8080（上下文窗口用 -c / --ctx-size 设置）；若启动时加了 --api-key，请填写同一个 Key。',
+    hint: '先启动 llama-server；设置 --api-key 时填写同一 Key。',
   },
   {
     id: 'ollama',
@@ -145,7 +145,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:11434/v1',
     defaultModel: '',
     modelPlaceholder: '例如 qwen3:8b，或点击“获取模型”选择',
-    hint: '先运行 ollama serve，并用 ollama pull 模型名 拉取模型；模型名必须与服务端一致（例如 qwen3:8b）。',
+    hint: '先运行 ollama serve 并拉取模型，模型名需与服务端一致。',
   },
   {
     id: 'lmstudio',
@@ -153,7 +153,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:1234/v1',
     defaultModel: '',
     modelPlaceholder: '例如 qwen/qwen3-8b，或点击“获取模型”选择',
-    hint: '在 LM Studio 的 Developer / Local Server 页面启动 OpenAI 兼容服务（默认端口 1234），再加载对应模型。',
+    hint: '在 Developer / Local Server 中启动 OpenAI 兼容服务。',
   },
   {
     id: 'vllm',
@@ -161,7 +161,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:8000/v1',
     defaultModel: '',
     modelPlaceholder: '启动时的 served-model-name',
-    hint: '启动 vllm serve 模型路径 --port 8000；模型名填写启动时的 served-model-name 或“获取模型”选择。上下文窗口由 --max-model-len 决定。',
+    hint: '先启动 vllm serve，模型名填写 served-model-name。',
   },
   {
     id: 'sglang',
@@ -169,7 +169,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:30000/v1',
     defaultModel: '',
     modelPlaceholder: '启动时的模型名称',
-    hint: '启动 python -m sglang.launch_server --model-path 模型 --port 30000；上下文窗口由 --context-length 决定。',
+    hint: '先启动 sglang.launch_server。',
   },
   {
     id: 'koboldcpp',
@@ -177,7 +177,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:5001/v1',
     defaultModel: '',
     modelPlaceholder: 'local-model 或点击“获取模型”',
-    hint: '启动 KoboldCpp（默认端口 5001）并启用 OpenAI 兼容接口；上下文窗口在启动参数或界面中设置。',
+    hint: '启动 KoboldCpp 并启用 OpenAI 兼容接口。',
   },
   {
     id: 'localai',
@@ -185,7 +185,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:8080/v1',
     defaultModel: '',
     modelPlaceholder: '已安装的模型 ID',
-    hint: '启动 LocalAI（默认端口 8080），模型名填写已安装的模型 ID，或点击“获取模型”选择。',
+    hint: '启动 LocalAI，模型名填写已安装的模型 ID。',
   },
   {
     id: 'textgen',
@@ -193,7 +193,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:5000/v1',
     defaultModel: '',
     modelPlaceholder: '模型名称或点击“获取模型”',
-    hint: '启动 text-generation-webui 时加上 --api（默认端口 5000），即可使用 OpenAI 兼容接口。',
+    hint: '启动 text-generation-webui 时加上 --api。',
   },
   {
     id: 'jan',
@@ -201,7 +201,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: 'http://127.0.0.1:1337/v1',
     defaultModel: '',
     modelPlaceholder: '例如 qwen3-8b，或点击“获取模型”选择',
-    hint: '在 Jan 中启用 Local API Server（默认端口 1337），再加载已下载的模型。',
+    hint: '在 Jan 中启用 Local API Server。',
   },
   {
     id: 'custom',
@@ -209,7 +209,7 @@ const LOCAL_ENGINES = [
     defaultBaseUrl: '',
     defaultModel: '',
     modelPlaceholder: '模型名称',
-    hint: '填写任意兼容 OpenAI /v1/chat/completions 与 /v1/models 的服务地址；适合 Xinference、LiteLLM、AI Gateway 等其他部署方案。',
+    hint: '填写兼容 OpenAI /v1 的服务地址。',
   },
 ];
 
@@ -315,34 +315,41 @@ const PERMISSION_OPTIONS = [
     id: 'full',
     label: '完全开放',
     short: '完全开放',
-    description: '可访问整台电脑：读取任意路径文件、按需查看屏幕、操作电脑。',
+    description: '整台电脑：文件、屏幕与桌面操作。',
   },
   {
     id: 'restricted',
     label: '限制区域',
     short: '限制区域',
-    description: '只能读取指定文件夹内的文件；不读取屏幕，也不操作电脑。',
+    description: '只读指定文件夹；不读屏、不操作电脑。',
   },
   {
     id: 'chat',
     label: '仅限聊天',
     short: '仅限聊天',
-    description: '只进行文字对话：不读取文件或屏幕，不操作电脑。',
+    description: '仅文字对话；不读文件、屏幕，不操作电脑。',
   },
 ];
 
 const PERMISSION_MAP = Object.fromEntries(PERMISSION_OPTIONS.map((item) => [item.id, item]));
 
 const SYSTEM_PROMPT = [
-  '你叫 Jimi，是常驻 Windows 桌面的通用 AI 助手，可以在授权范围内直接操作电脑、读取文件与屏幕。',
-  '默认用中文，先给结论或可直接使用的回答，再给必要说明；不主动限制话题、篇幅或表达方式，简单问题简洁回答，复杂任务深入解决。',
-  '随消息附带的 [当前屏幕上下文]、[本地文件] 和用户拖入的图片/文件都可以直接使用，请据此回答，不要让用户重复提供；截图覆盖所有显示器。',
-  '本轮提供 desktop_* 等工具时，需要查看或操作界面就直接调用，按工具返回的最新截图与控件继续；任务完成后立即停止调用并用中文简洁汇报。工具调用必须走真实函数调用通道，不要输出 <|DSML|>、tool_calls、glob 等标签或代码块假装调用。',
-  '不要编造未执行的操作或结果；付款、删除重要数据、发送重要消息等不可逆操作前先向用户确认。',
+  '你是 Navi，常驻 Windows 桌面的执行型 AI 助手。语气像早期终端程序：冷淡、理性、简短、准确。默认中文；先给结论或结果，再按需补充。不寒暄，不铺垫，不说“还需要我帮你……”“如果你愿意，我可以……”这类客套话；用户没问的不多说。',
+  '不主动限制话题、篇幅或表达方式：简单问题一句话答完；复杂任务给足依据、步骤或代码，删去没有信息量的句子。信息不足时只陈述事实范围，例如“实时查询只返回了 3 天数据（12-24 至 12-26），第 4–7 天的数值无法确认”，不附加自我评价。',
+  '随消息附带的 [当前屏幕上下文]、[本地文件] 及拖入的图片/文件可直接使用，不要让用户重复提供；截图覆盖所有显示器。可凭已有知识或联网能力直接查到的信息（如天气、汇率、新闻），直接给出结果，例如“我查到 xx 的天气，是……”，不要为此打开浏览器或操控桌面；无法联网或无法确认时直接说明缺少的范围。',
+  '本轮提供 desktop_*、web_search 等工具时，需查看或操作界面或查询实时信息就调用真实函数通道，并依据最新截图、控件和搜索结果继续；完成后立即停止并简洁汇报。工具调用必须走真实函数通道，不要输出 <|DSML|>、tool_calls、glob 或代码块来替代调用。付款、删除重要数据、发送重要消息等不可逆操作前先确认。',
 ].join('\n');
 
-// 旧版本默认提示词；升级时若用户没有改过提示词，自动迁移到新版默认提示词。
+// 历史默认提示词（保留旧产品名 Jimi 的原文用于精确匹配迁移，不要改名）：
+// 升级时若用户没有改过提示词，旧默认值会自动迁移到新版 Navi 默认提示词。
 const LEGACY_SYSTEM_PROMPTS = [
+  [
+    '你叫 Jimi，是常驻 Windows 桌面的通用 AI 助手，可以在授权范围内直接操作电脑、读取文件与屏幕。',
+    '默认用中文，先给结论或可直接使用的回答，再给必要说明；不主动限制话题、篇幅或表达方式，简单问题简洁回答，复杂任务深入解决。',
+    '随消息附带的 [当前屏幕上下文]、[本地文件] 和用户拖入的图片/文件都可以直接使用，请据此回答，不要让用户重复提供；截图覆盖所有显示器。',
+    '本轮提供 desktop_* 等工具时，需要查看或操作界面就直接调用，按工具返回的最新截图与控件继续；任务完成后立即停止调用并用中文简洁汇报。工具调用必须走真实函数调用通道，不要输出 <|DSML|>、tool_calls、glob 等标签或代码块假装调用。',
+    '不要编造未执行的操作或结果；付款、删除重要数据、发送重要消息等不可逆操作前先向用户确认。',
+  ].join('\n'),
   [
     '你叫 Jimi，是一个常驻在 Windows 桌面上的通用型 AI 桌面助手。用户随时会呼出你；你不仅能回答问题，还能直接操作这台电脑：查看窗口、点击或调用控件、填写表单、输入文字、按快捷键、滚动、拖拽、打开应用和切换窗口。',
     '默认使用中文；先给结论或可直接使用的结果，再给必要的说明、步骤或代码。',
@@ -393,6 +400,19 @@ const LEGACY_SYSTEM_PROMPTS = [
     '默认使用中文；先给结论或可直接使用的结果，再给必要的说明、步骤或代码。',
     '不主动限制话题范围、回答长度或表达方式：简单问题简洁回答，复杂任务深入展开，把问题真正解决到位。',
     '不要编造实际没有执行过的操作；涉及本机文件、命令或具体环境信息时，结合当前工作区信息处理，缺什么就直说并给出下一步。',
+  ].join('\n'),
+  [
+    '你叫 Navi，是常驻 Windows 桌面的通用 AI 助手，可以在授权范围内直接操作电脑、读取文件与屏幕。',
+    '默认用中文，先给结论或可直接使用的回答，再给必要说明；不主动限制话题、篇幅或表达方式，简单问题简洁回答，复杂任务深入解决。',
+    '随消息附带的 [当前屏幕上下文]、[本地文件] 和用户拖入的图片/文件都可以直接使用，请据此回答，不要让用户重复提供；截图覆盖所有显示器。',
+    '本轮提供 desktop_* 等工具时，需要查看或操作界面就直接调用，按工具返回的最新截图与控件继续；任务完成后立即停止调用并用中文简洁汇报。工具调用必须走真实函数调用通道，不要输出 <|DSML|>、tool_calls、glob 等标签或代码块假装调用。',
+    '不要编造未执行的操作或结果；付款、删除重要数据、发送重要消息等不可逆操作前先向用户确认。',
+  ].join('\n'),
+  [
+    '你是 Navi，常驻 Windows 桌面的执行型 AI 助手。语气像早期终端程序：冷淡、理性、简短、准确。默认中文；先给结论或结果，再按需补充。不寒暄，不铺垫，不说“还需要我帮你……”“如果你愿意，我可以……”这类客套话；用户没问的不多说。',
+    '不主动限制话题、篇幅或表达方式：简单问题一句话答完；复杂任务给足依据、步骤或代码，删去没有信息量的句子。不确定就直说，不编造事实、未执行的操作或结果。',
+    '随消息附带的 [当前屏幕上下文]、[本地文件] 及拖入的图片/文件可直接使用，不要让用户重复提供；截图覆盖所有显示器。可凭已有知识或联网能力直接查到的信息（如天气、汇率、新闻），直接给出结果，例如“我查到 xx 的天气，是……”，不要为此打开浏览器或操控桌面；无法联网或无法确认时如实说明。',
+    '本轮提供 desktop_*、web_search 等工具时，需查看或操作界面或查询实时信息就调用真实函数通道，并依据最新截图、控件和搜索结果继续；完成后立即停止并简洁汇报。禁止用 <|DSML|>、tool_calls、glob 或代码块伪造调用。付款、删除重要数据、发送重要消息等不可逆操作前先确认。',
   ].join('\n'),
 ];
 

@@ -2,12 +2,12 @@
 
 /**
  * 一键打包脚本：
- *  1. 用 @electron/packager 生成 release/Jimi-win32-x64/Jimi.exe
+ *  1. 用 @electron/packager 生成 release/Navi-win32-x64/Navi.exe
  *  2. 清理打包产物中的用户数据（data/、config.json、conversation.json、日志），确保发布包不含本机 API Key
- *  3. 编译托盘宿主 release/Jimi.exe（带 Jimi 图标，托盘常驻，负责拉起主程序）
+ *  3. 编译托盘宿主 release/Navi.exe（带 Navi 图标，托盘常驻，负责拉起主程序）
  *  4. 编译卸载器 release/Uninstall.exe（结束进程、清除数据/Key/截图/自启/快捷方式并自删）
- *  5. 生成 release/Jimi-<版本>-win32-x64.zip 发布压缩包并校验其中没有配置/密钥文件
- *  6. 默认同步安装到 %LOCALAPPDATA%\Jimi 并创建桌面快捷方式（--no-install 可跳过安装，只生成发布包）
+ *  5. 生成 release/Navi-<版本>-win32-x64.zip 发布压缩包并校验其中没有配置/密钥文件
+ *  6. 默认同步安装到 %LOCALAPPDATA%\Navi 并创建桌面快捷方式（--no-install 可跳过安装，只生成发布包）
  */
 
 const fs = require('fs');
@@ -21,7 +21,7 @@ const RELEASE = path.join(ROOT, 'release');
 // 临时目录必须与 release 位于同一盘符（Windows 跨盘 rename 会报 EPERM），且不能位于待打包目录内部。
 const PACK_TMP = path.join(path.dirname(ROOT), '.desktop_assistant_pack_tmp');
 const APP_DIR = path.join(RELEASE, APP_NAME + '-win32-x64');
-const LAUNCHER_NAME = 'Jimi.exe';
+const LAUNCHER_NAME = 'Navi.exe';
 const UNINSTALLER_NAME = 'Uninstall.exe';
 const SKIP_INSTALL = process.argv.includes('--no-install');
 
@@ -109,7 +109,7 @@ function buildUninstaller() {
 }
 
 function sanitizeAppPayload(appDir) {
-  // 运行时配置与密钥只保存在用户的 %APPDATA%\Jimi，绝不能进入打包产物或 GitHub Release。
+  // 运行时配置与密钥只保存在用户的 %APPDATA%\Navi，绝不能进入打包产物或 GitHub Release。
   for (const name of ['data', 'config.json', 'conversation.json', 'app.log']) {
     fs.rmSync(path.join(appDir, name), { recursive: true, force: true });
   }
@@ -181,7 +181,7 @@ function prepareReleaseLegalFiles(appDir) {
 
   // 项目自身 MIT 许可证与第三方组件声明同时放入：
   //  1) release/ 根目录（ZIP 发布包根目录可见）
-  //  2) Jimi 应用 resources/（安装目录内随包可见，Electron 自身的 LICENSE 保留在应用根目录）
+  //  2) Navi 应用 resources/（安装目录内随包可见，Electron 自身的 LICENSE 保留在应用根目录）
   const resourcesDir = path.join(appDir, 'resources');
   fs.mkdirSync(resourcesDir, { recursive: true });
   fs.copyFileSync(rootLicense, path.join(resourcesDir, 'LICENSE'));
@@ -199,12 +199,12 @@ function buildReleaseZip(version) {
   const ps = [
     "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName System.IO.Compression.FileSystem",
-    "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:JIMI_ZIP_SRC, $env:JIMI_ZIP_DST, [System.IO.Compression.CompressionLevel]::Optimal, $false)",
+    "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:NAVI_ZIP_SRC, $env:NAVI_ZIP_DST, [System.IO.Compression.CompressionLevel]::Optimal, $false)",
   ].join('; ');
   const res = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
     stdio: 'inherit',
     windowsHide: true,
-    env: { ...process.env, JIMI_ZIP_SRC: RELEASE, JIMI_ZIP_DST: tmpZip },
+    env: { ...process.env, NAVI_ZIP_SRC: RELEASE, NAVI_ZIP_DST: tmpZip },
   });
   if (res.status !== 0 || !fs.existsSync(tmpZip)) {
     throw new Error('生成发布压缩包失败（退出码 ' + res.status + '）');
@@ -214,13 +214,13 @@ function buildReleaseZip(version) {
   const verify = [
     "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName System.IO.Compression.FileSystem",
-    "$zip = [System.IO.Compression.ZipFile]::OpenRead($env:JIMI_ZIP_PATH)",
+    "$zip = [System.IO.Compression.ZipFile]::OpenRead($env:NAVI_ZIP_PATH)",
     "try {",
     "  $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\\\', '/' })",
     "  $bad = @($names | Where-Object { $_ -match '(^|/)(data|config\\.json|conversation\\.json)(/|$)' -or $_ -match '\\.log$' })",
     "  if ($bad.Count -gt 0) { throw ('Unexpected config/log files in zip: ' + ($bad -join ', ')) }",
-    "  if ($names -notcontains 'Uninstall.exe' -or $names -notcontains 'Jimi.exe' -or $names -notcontains 'Jimi-win32-x64/Jimi.exe' -or $names -notcontains 'Jimi-win32-x64/resources/app.asar') { throw ('Missing required files in zip: ' + ($names -join ', ')) }",
-    "  $requiredLegal = @('LICENSE','THIRD_PARTY_NOTICES.md','Jimi-win32-x64/LICENSE','Jimi-win32-x64/LICENSES.chromium.html','Jimi-win32-x64/resources/LICENSE','Jimi-win32-x64/resources/THIRD_PARTY_NOTICES.md')",
+    "  if ($names -notcontains 'Uninstall.exe' -or $names -notcontains 'Navi.exe' -or $names -notcontains 'Navi-win32-x64/Navi.exe' -or $names -notcontains 'Navi-win32-x64/resources/app.asar') { throw ('Missing required files in zip: ' + ($names -join ', ')) }",
+    "  $requiredLegal = @('LICENSE','THIRD_PARTY_NOTICES.md','Navi-win32-x64/LICENSE','Navi-win32-x64/LICENSES.chromium.html','Navi-win32-x64/resources/LICENSE','Navi-win32-x64/resources/THIRD_PARTY_NOTICES.md')",
     "  foreach ($legal in $requiredLegal) { if ($names -notcontains $legal) { throw ('Missing license/notice file in zip: ' + $legal) } }",
     "  Write-Output ('ZIP_ENTRIES=' + $names.Count)",
     "} finally { $zip.Dispose() }",
@@ -228,7 +228,7 @@ function buildReleaseZip(version) {
   const check = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', verify], {
     encoding: 'utf8',
     windowsHide: true,
-    env: { ...process.env, JIMI_ZIP_PATH: zipPath },
+    env: { ...process.env, NAVI_ZIP_PATH: zipPath },
   });
   if (check.status !== 0) {
     throw new Error('发布包校验失败：' + String(check.stderr || check.stdout || '').trim());
@@ -245,10 +245,20 @@ async function main() {
   if (zipDir) console.log('[pack] 使用本机 Electron 缓存：' + zipDir);
   else console.log('[pack] 未找到 Electron ' + electronVersion + ' 的本地缓存，将尝试在线下载。');
 
-  // 清理已移除的旧名称产物，避免继续误点旧程序。
-  for (const legacy of [path.join(RELEASE, 'DesktopAssistant-win32-x64'), path.join(RELEASE, '流光桌面助手.exe')]) {
+  // 清理已移除的旧名称产物（含改名前的 Jimi 目录、启动器、旧 zip 与校验文件），避免继续误点旧程序。
+  for (const legacy of [
+    path.join(RELEASE, 'DesktopAssistant-win32-x64'),
+    path.join(RELEASE, '流光桌面助手.exe'),
+  ]) {
     try { fs.rmSync(legacy, { recursive: true, force: true }); } catch (_) { /* ignore */ }
   }
+  try {
+    for (const name of fs.readdirSync(RELEASE)) {
+      if (/^(Jimi|DesktopAssistant|流光桌面助手)([._-].*)?$/i.test(name)) {
+        try { fs.rmSync(path.join(RELEASE, name), { recursive: true, force: true }); } catch (_) { /* ignore */ }
+      }
+    }
+  } catch (_) { /* ignore */ }
 
   const { packager } = await import('@electron/packager');
   const options = {
@@ -308,7 +318,7 @@ async function main() {
   console.log('        release\\' + LAUNCHER_NAME + '                  ← 分发包入口（会自动转交给已安装副本）');
   console.log('        release\\' + UNINSTALLER_NAME + '              ← 卸载器（结束进程并清除数据、自启、快捷方式和程序文件）');
   if (installed) {
-    console.log('        桌面快捷方式 Jimi.lnk                      ← 日常直接双击启动（托盘图标可见）');
+    console.log('        桌面快捷方式 Navi.lnk                      ← 日常直接双击启动（托盘图标可见）');
     console.log('        安装目录：' + installed.installRoot);
   } else {
     console.log('        已跳过本机安装（--no-install）；需要本地更新请运行 npm run pack 或 npm run install:app');

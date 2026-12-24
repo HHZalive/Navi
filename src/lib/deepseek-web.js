@@ -316,7 +316,7 @@ function bizErrorFrom(data, status = 200) {
   ).replace(/\s+/g, ' ').trim().slice(0, 300);
   const numeric = Number(code);
   if (status === 401 || [40001, 40002, 40003].includes(numeric)) {
-    return webError('DeepSeek 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录网页账号。', {
+    return webError('DeepSeek 网页账号未登录或登录已失效，请在 Navi 设置中重新登录网页账号。', {
       status: 401,
       code: 'WEB_AUTH_REQUIRED',
     });
@@ -340,7 +340,7 @@ function httpErrorFrom(status, bodyText) {
   const biz = data ? bizErrorFrom(data, status) : null;
   if (biz) return biz;
   if (status === 401) {
-    return webError('DeepSeek 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录网页账号。', {
+    return webError('DeepSeek 网页账号未登录或登录已失效，请在 Navi 设置中重新登录网页账号。', {
       status: 401,
       code: 'WEB_AUTH_REQUIRED',
     });
@@ -682,7 +682,7 @@ class DeepSeekWebAdapter {
     const prompt = String(options.prompt || '').trim();
     if (!prompt) throw webError('请求中没有可发送给网页模型的文字内容。', { status: 400, code: 'WEB_EMPTY_PROMPT' });
     if (!this.token) {
-      throw webError('尚未登录 DeepSeek 网页账号，请在 Jimi 设置中点击“登录网页账号”。', {
+      throw webError('尚未登录 DeepSeek 网页账号，请在 Navi 设置中点击“登录网页账号”。', {
         status: 401,
         code: 'WEB_AUTH_REQUIRED',
       });

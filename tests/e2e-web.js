@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Jimi 网页账号额度反代 · Electron 端到端测试。
+ * Navi 网页账号额度反代 · Electron 端到端测试。
  * 使用本地模拟登录页与模拟 DeepSeek 网页接口，不接触真实账号。
  * 运行：node tests/e2e-web.js
  */
@@ -60,8 +60,8 @@ async function main() {
   let app = null;
   let stderr = '';
   try {
-    console.log('\n■ 启动隔离数据目录的 Jimi 与模拟网页登录/接口');
-    const packagedExe = process.env.JIMI_E2E_EXECUTABLE || '';
+    console.log('\n■ 启动隔离数据目录的 Navi 与模拟网页登录/接口');
+    const packagedExe = process.env.NAVI_E2E_EXECUTABLE || '';
     app = await electron.launch({
       executablePath: packagedExe || require('electron'),
       args: packagedExe ? ['--no-sandbox'] : ['.', '--no-sandbox'],
@@ -70,8 +70,8 @@ async function main() {
         ...process.env,
         DESKTOP_ASSISTANT_TEST: '1',
         DESKTOP_ASSISTANT_DATA_DIR: DATA_DIR,
-        JIMI_E2E_WEB_LOGIN_URL: login.url,
-        JIMI_E2E_WEB_UPSTREAM_URL: mock.state.origin,
+        NAVI_E2E_WEB_LOGIN_URL: login.url,
+        NAVI_E2E_WEB_UPSTREAM_URL: mock.state.origin,
       },
       timeout: 30000,
     });
@@ -93,13 +93,13 @@ async function main() {
     await settings.waitForLoadState('domcontentloaded');
     await settings.waitForSelector('.provider-tab[data-category="web"]', { timeout: 15000 });
     await settings.waitForTimeout(400);
-    check((await settings.locator('.provider-tab').count()) === 3, '设置页把模型收纳为 API / 本地 / 网页 三个类别');
+    check((await settings.locator('.provider-tab').count()) === 3, '设置页把模型收纳为 API / 本地 / 网页反代 三个类别');
     await settings.click('.provider-tab[data-category="web"]');
     await settings.waitForSelector('.provider-tile[data-web-vendor="deepseek"]');
     const webTileCount = await settings.locator('.provider-tile').count();
-    check(webTileCount === 4, '网页类别列出 DeepSeek / GPT / Claude / Gemini 四个网页服务');
+    check(webTileCount === 4, '网页反代类别列出 DeepSeek / ChatGPT / Claude / Gemini 四个服务');
     const webTile = settings.locator('.provider-tile[data-provider="web"][data-web-vendor="deepseek"]');
-    check((await webTile.locator('.tile-name').innerText()).includes('DeepSeek') && (await webTile.locator('.tile-badge').innerText()) === '网页', '网页账号卡片名称与徽标正确');
+    check((await webTile.locator('.tile-name').innerText()).trim() === 'DeepSeek' && (await webTile.locator('.tile-badge').count()) === 0 && (await webTile.locator('.tile-logo').count()) === 1, '网页反代卡片只显示 AI 名称与公司标志');
     await webTile.click();
     await settings.waitForSelector('#webPanel:not([hidden])');
     check(await settings.locator('#baseUrlField').isHidden(), '网页来源隐藏需手工填写的 Base URL');
@@ -130,7 +130,7 @@ async function main() {
     const diskAfterLogin = fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8');
     check(cfgAfterLogin.providers.web.webAuthEnc.startsWith('safe:') && !diskAfterLogin.includes('mock-web-token') && cfgAfterLogin.providers.web.apiKeyEnc === '', '网页令牌经 safeStorage 加密落盘，原 apiKeyEnc 未放置网页令牌');
     const parts = fs.existsSync(path.join(DATA_DIR, 'Partitions')) ? fs.readdirSync(path.join(DATA_DIR, 'Partitions')) : [];
-    check(parts.some((name) => name.toLowerCase().includes('jimi-web-deepseek')), '登录页使用独立持久化分区（Partitions/jimi-web-deepseek）');
+    check(parts.some((name) => name.toLowerCase().includes('navi-web-deepseek')), '登录页使用独立持久化分区（Partitions/navi-web-deepseek）');
     const safeAfterLogin = await app.evaluate(() => global.__daTest.getState());
     check(!JSON.stringify(safeAfterLogin).includes('mock-web-token') && safeAfterLogin.settings.providers.web.web.loggedIn === true, '主进程返回给渲染器的状态只含登录布尔值，不含令牌');
 
@@ -190,8 +190,8 @@ async function main() {
     check(last.role === 'assistant' && last.status === 'done' && last.providerId === 'web' && last.text.includes('你好，网页额度已接通。'), '会话正确持久化为网页来源的完成回复');
     check(Boolean(last.meta && last.meta.computerControl === false && Array.isArray(last.meta.tools) && last.meta.tools.length === 0), '网页来源直接关闭桌面自动化，不走 tools 降级');
     const chatCalls = mock.state.completions.slice(completionsBeforeChat);
-    check(chatCalls.length === 1 && chatCalls[0].validPow && !chatCalls[0].prompt.includes('你叫 Jimi') && chatCalls[0].prompt.includes('网页账号你好'), '主对话通过纯文字请求成功，网页来源关闭系统提示词，只发送用户对话');
-    check(!chatCalls[0].prompt.includes('来源限制') && !chatCalls[0].prompt.includes('不能调用工具') && !chatCalls[0].prompt.includes('[系统指令]'), '网页反代不再注入 Jimi 系统提示词，保留网页端自身行为');
+    check(chatCalls.length === 1 && chatCalls[0].validPow && !chatCalls[0].prompt.includes('你叫 Navi') && chatCalls[0].prompt.includes('网页账号你好'), '主对话通过纯文字请求成功，网页来源关闭系统提示词，只发送用户对话');
+    check(!chatCalls[0].prompt.includes('来源限制') && !chatCalls[0].prompt.includes('不能调用工具') && !chatCalls[0].prompt.includes('[系统指令]'), '网页反代不再注入 Navi 系统提示词，保留网页端自身行为');
     check(!chatCalls[0].body.tools && chatCalls[0].thinkingEnabled === true && chatCalls[0].modelType === 'default', '上游请求不携带 tools，思考强度“中”映射为 thinking_enabled');
 
     console.log('\n■ 网页来源读图：只发送本地 OCR 文字，不发送原始图片');

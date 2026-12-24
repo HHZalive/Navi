@@ -58,7 +58,7 @@ class WebAccountManager {
   }
 
   partition(vendorId) {
-    return `persist:jimi-web-${vendorId || 'deepseek'}`;
+    return `persist:navi-web-${vendorId || 'deepseek'}`;
   }
 
   /** 隐藏浏览器会话统一走与 Node fetch 相同且已通过探测的出站代理。 */
@@ -147,7 +147,7 @@ class WebAccountManager {
       minHeight: 560,
       show: false,
       alwaysOnTop: true,
-      title: `登录 ${vendor.name} 网页账号 · Jimi`,
+      title: `登录 ${vendor.name} 网页账号 · Navi`,
       autoHideMenuBar: true,
       backgroundColor: '#ffffff',
       webPreferences: {
@@ -203,7 +203,7 @@ class WebAccountManager {
         error: '没有在本机找到 Google Chrome 或 Microsoft Edge。请先安装受支持的浏览器后再登录网页账号，或改用 API / 本地模型。',
       };
     }
-    if (!this.dataDir) return { ok: false, error: 'Jimi 数据目录不可用，无法创建外部浏览器登录会话。' };
+    if (!this.dataDir) return { ok: false, error: 'Navi 数据目录不可用，无法创建外部浏览器登录会话。' };
     let session = null;
     session = new ExternalLoginSession({
       vendor,

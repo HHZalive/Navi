@@ -18,6 +18,9 @@
     permissionOptions: [],
     appInfo: null,
     currentProvider: 'deepseek',
+    savedProvider: 'deepseek',
+    savedWebVendor: 'deepseek',
+    lastApiProvider: '',
     providerCategory: 'api',
     drafts: {},
     models: {},
@@ -29,12 +32,37 @@
     loadingModels: false,
     modelMenuOpen: false,
     webLoginBusy: false,
+    theme: 'cmd',
   };
 
+  var THEME_IDS = { cmd: true, dos: true };
+
+  function normalizeTheme(theme) {
+    return THEME_IDS[theme] ? theme : 'cmd';
+  }
+
+  function applyTheme(theme) {
+    var id = normalizeTheme(theme);
+    document.documentElement.setAttribute('data-theme', id);
+  }
+
+  function renderThemeOptions() {
+    var grid = $('themeGrid');
+    if (!grid) return;
+    var cards = grid.querySelectorAll('.theme-card');
+    for (var i = 0; i < cards.length; i += 1) {
+      var active = cards[i].getAttribute('data-theme') === normalizeTheme(state.theme);
+      cards[i].classList.toggle('active', active);
+      cards[i].setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+  }
+
+  applyTheme('cmd');
+
   var FALLBACK_PERMISSIONS = [
-    { id: 'full', label: '完全开放', description: '可访问整台电脑：文件、屏幕与桌面操作。' },
-    { id: 'restricted', label: '限制区域', description: '只读取指定文件夹内的文件；不读取屏幕，不操作电脑。' },
-    { id: 'chat', label: '仅限聊天', description: '只进行文字对话；不读取文件或屏幕，不操作电脑。' },
+    { id: 'full', label: '完全开放', description: '整台电脑：文件、屏幕与桌面操作。' },
+    { id: 'restricted', label: '限制区域', description: '只读指定文件夹；不读屏、不操作电脑。' },
+    { id: 'chat', label: '仅限聊天', description: '仅文字对话；不读文件、屏幕，不操作电脑。' },
   ];
 
   var els = {};
@@ -57,6 +85,13 @@
       if (list[i].id === id) return list[i];
     }
     return list[0] || { id: id || 'deepseek', name: 'DeepSeek', loginUrl: 'https://chat.deepseek.com/', models: [{ id: 'deepseek-web-default', label: 'DeepSeek 网页标准对话' }] };
+  }
+
+  function webProviderFromSettings(settings, providerId) {
+    if (!settings || !settings.providers) return '';
+    var p = settings.providers[providerId || 'web'];
+    if (!p) return '';
+    return p.webProvider || (p.web && p.web.provider) || '';
   }
 
   function currentWebVendor() {
@@ -164,7 +199,7 @@
   function validateDraft(item, draft) {
     if (item.kind === 'web') {
       var vendor = webVendorById(draft.webProvider || 'deepseek');
-      if (!webVendorLoggedIn(vendor.id)) return '请先点击“登录网页账号”，登录自己的 ' + vendor.name + ' 网页账号。';
+      if (!webVendorLoggedIn(vendor.id)) return '请先登录 ' + webVendorName(vendor) + ' 账号。';
       if (!draft.model) return '请填写模型名称，或点击“获取模型”查看可用模型。';
       return '';
     }
@@ -172,7 +207,7 @@
     if (!/^https?:\/\/[^\s]+$/i.test(draft.baseUrl)) return '接口地址需要以 http:// 或 https:// 开头。';
     if (!draft.model) return '请填写模型名称，或点击“获取模型”选择。';
     if (item.kind === 'api' && !item.keyOptional && !draft.apiKey && (!draft.hasKey || draft.clearKey)) {
-      return '请填写 ' + item.name + ' 的 API Key。';
+      return '请填写 ' + providerDisplayName(item) + ' 的 API Key。';
     }
     if (item.kind === 'local') {
       var localErr = validateLocalDraft(draft.localOptions);
@@ -187,28 +222,41 @@
 
   /* ------------------------------ Render: top ------------------------------ */
 
-  var GLYPHS = {
-    deepseek: 'DS',
-    zhipu: 'GL',
-    kimi: 'KM',
+  var PROVIDER_NAMES = {
+    deepseek: 'DeepSeek',
+    zhipu: '智谱 GLM',
+    kimi: 'Kimi',
     openai: 'GPT',
-    gemini: 'GM',
-    claude: 'CL',
-    qwen: 'QW',
-    minimax: 'MM',
-    custom: 'API',
-    local: 'LM',
-    web: 'WQ',
+    gemini: 'Gemini',
+    claude: 'Claude',
+    qwen: '通义千问',
+    minimax: 'MiniMax',
+    custom: '自定义 API',
+    local: '本地模型',
+    web: '网页反代',
+  };
+
+  var PROVIDER_LOGOS = {
+    deepseek: 'deepseek',
+    zhipu: 'zhipu',
+    kimi: 'kimi',
+    openai: 'openai',
+    gemini: 'gemini',
+    claude: 'claude',
+    qwen: 'qwen',
+    minimax: 'minimax',
+    custom: 'custom',
+    local: 'local',
   };
 
   var WEB_VENDOR_META = {
-    deepseek: { glyph: 'DS', desc: 'DeepSeek 网页账号 · 标准对话 / 专家模式' },
-    gpt: { glyph: 'GPT', desc: 'ChatGPT 网页账号 · 默认模型' },
-    claude: { glyph: 'CL', desc: 'Claude 网页账号 · Haiku / Sonnet / Opus' },
-    gemini: { glyph: 'GM', desc: 'Gemini 网页账号 · Flash / Pro' },
+    deepseek: { name: 'DeepSeek', logo: 'deepseek' },
+    gpt: { name: 'ChatGPT', logo: 'openai' },
+    claude: { name: 'Claude', logo: 'claude' },
+    gemini: { name: 'Gemini', logo: 'gemini' },
   };
 
-  var CATEGORY_LABELS = { api: 'API', local: '本地', web: '网页' };
+  var CATEGORY_LABELS = { api: 'API', local: '本地', web: '网页反代' };
 
   function categoryOf(item) {
     if (item && item.kind === 'local') return 'local';
@@ -220,17 +268,37 @@
     return state.providerCategory || 'api';
   }
 
-  function webVendorDesc(vendor) {
-    var meta = WEB_VENDOR_META[vendor.id];
-    if (meta) return meta.desc;
-    return vendor.name + ' 网页账号额度';
+  function providerDisplayName(item) {
+    if (!item) return '';
+    return PROVIDER_NAMES[item.id] || item.name;
   }
 
-  function providerTileHtml(attrs, glyph, name, desc, badge, selected, extraClass) {
+  function webVendorName(vendor) {
+    if (!vendor) return '';
+    var meta = WEB_VENDOR_META[vendor.id];
+    if (meta) return meta.name;
+    return String(vendor.name || '').replace(/（[^）]*）/g, '').replace(/\s*网页\s*/g, '').trim() || vendor.id;
+  }
+
+  function webVendorLogo(vendorId) {
+    var meta = WEB_VENDOR_META[vendorId];
+    return meta ? meta.logo : 'deepseek';
+  }
+
+  function activeProviderName() {
+    var activeId = state.savedProvider || (state.settings && state.settings.provider) || 'deepseek';
+    var item = catalogItem(activeId);
+    if (item && item.kind === 'web') {
+      return webVendorName(webVendorById(state.savedWebVendor || 'deepseek'));
+    }
+    return providerDisplayName(item);
+  }
+
+  function providerTileHtml(attrs, logo, name, selected, extraClass) {
     return '<button type="button" class="provider-tile' + (selected ? ' selected' : '') + (extraClass ? ' ' + extraClass : '') + '" ' + attrs + ' role="radio" aria-checked="' + (selected ? 'true' : 'false') + '">'
-      + '<span class="tile-glyph">' + esc(glyph) + '</span>'
-      + '<span class="tile-copy"><span class="tile-name">' + esc(name) + '</span><span class="tile-desc">' + esc(desc) + '</span></span>'
-      + '<span class="tile-meta"><span class="tile-badge">' + esc(badge || '') + '</span><span class="tile-check">✓</span></span>'
+      + '<span class="tile-logo" data-logo="' + esc(logo) + '" aria-hidden="true"></span>'
+      + '<span class="tile-copy"><span class="tile-name">' + esc(name) + '</span></span>'
+      + '<span class="tile-meta"><span class="tile-check">✓</span></span>'
       + '</button>';
   }
 
@@ -253,15 +321,11 @@
       var draft = state.drafts.web || { webProvider: 'deepseek' };
       var activeVendor = draft.webProvider || 'deepseek';
       html = vendors.map(function (vendor) {
-        var meta = WEB_VENDOR_META[vendor.id] || {};
         var selected = state.currentProvider === 'web' && activeVendor === vendor.id;
-        var title = vendor.id === 'gpt' ? 'ChatGPT 网页' : (vendor.name.indexOf('网页') >= 0 ? vendor.name : vendor.name + ' 网页');
         return providerTileHtml(
           'data-provider="web" data-web-vendor="' + esc(vendor.id) + '"',
-          meta.glyph || (vendor.id === 'gpt' ? 'GPT' : vendor.name.slice(0, 2).toUpperCase()),
-          title,
-          webVendorDesc(vendor),
-          '网页',
+          webVendorLogo(vendor.id),
+          webVendorName(vendor),
           selected,
           ''
         );
@@ -273,10 +337,8 @@
         var cls = item.kind === 'local' ? 'span-all' : '';
         return providerTileHtml(
           'data-provider="' + esc(item.id) + '"',
-          GLYPHS[item.id] || item.shortName.slice(0, 2),
-          item.name,
-          item.description,
-          item.badge,
+          PROVIDER_LOGOS[item.id] || 'custom',
+          providerDisplayName(item),
           selected,
           cls
         );
@@ -316,15 +378,14 @@
     if (els.modelToggleBtn) els.modelToggleBtn.disabled = !all.length;
     if (state.modelMenuOpen && !all.length) closeModelMenu();
     if (extra.length) {
-      els.modelHint.textContent = '已获取 ' + extra.length + ' 个模型，点击“模型”输入框右侧箭头展开选择，也可以手动输入。';
+      els.modelHint.textContent = '已获取 ' + extra.length + ' 个模型，可展开选择或手动输入。';
     } else if (presets.length) {
-      els.modelHint.textContent = '可直接从常用模型中选择，或点击“获取模型”读取完整列表。';
+      els.modelHint.textContent = '可手动输入，或点击“获取模型”。';
     } else {
-      els.modelHint.textContent = '可手动输入，或点击“获取模型”从服务读取列表。';
+      els.modelHint.textContent = '可手动输入，或点击“获取模型”。';
     }
     if (item.kind === 'web' && !extra.length) {
-      var vendor = currentWebVendor();
-      els.modelHint.textContent = '当前网页服务：' + vendor.name + '，默认 ' + presets[0] + '；网页账号不调用工具、不操作电脑。';
+      els.modelHint.textContent = '默认 ' + presets[0] + '；仅文字与读图。';
     }
   }
 
@@ -369,11 +430,11 @@
   function updateLocalContextHint(engine) {
     var id = engine ? engine.id : 'llamacpp';
     if (id === 'ollama') {
-      els.localContextHint.textContent = 'Ollama 会作为 options.num_ctx 发送，同时限制 Jimi 保留的历史上下文长度；建议不超过模型实际上下文窗口（0 = 不传 num_ctx、不限制历史）。';
+      els.localContextHint.textContent = '限制 Navi 保留的上下文长度；0 表示不限制。';
     } else if (id === 'llamacpp') {
-      els.localContextHint.textContent = 'llama.cpp 的上下文窗口由启动参数 -c / --ctx-size 决定；这里限制 Jimi 保留并发送的历史上下文长度（0 = 不限制），请与服务端窗口保持一致。';
+      els.localContextHint.textContent = '应与 -c / --ctx-size 保持一致；0 表示不限制。';
     } else {
-      els.localContextHint.textContent = '上下文窗口主要由服务端的启动参数或加载设置决定；这里限制 Jimi 保留并发送的历史上下文长度（0 = 不限制），请与服务端窗口保持一致。';
+      els.localContextHint.textContent = '应与服务端上下文窗口保持一致；0 表示不限制。';
     }
   }
 
@@ -405,14 +466,13 @@
   function renderWebPanel() {
     var vendor = currentWebVendor();
     var loggedIn = webVendorLoggedIn(vendor.id);
-    var vendorTitle = vendor.id === 'gpt' ? 'ChatGPT' : vendor.name.replace(/（[^）]*）/g, '').trim();
-    els.webAccountTitle.textContent = vendorTitle + ' 网页账号额度';
+    els.webAccountTitle.textContent = webVendorName(vendor) + ' 网页反代';
     els.webStatusText.textContent = loggedIn ? '已登录 · 会话已加密保存' : '尚未登录';
     els.webStatusText.className = loggedIn ? 'online' : '';
     els.webStatusDot.className = 'web-dot' + (loggedIn ? ' online' : '');
     els.webLoginBtn.textContent = state.webLoginBusy
       ? '正在打开登录窗口…'
-      : (loggedIn ? '重新登录 / 切换账号' : (vendor.id === 'deepseek' ? '登录网页账号' : '用系统浏览器登录'));
+      : (loggedIn ? '切换账号' : (vendor.id === 'deepseek' ? '登录账号' : '系统浏览器登录'));
     els.webLoginBtn.disabled = Boolean(state.webLoginBusy);
     els.webLogoutBtn.hidden = !loggedIn;
     els.webLogoutBtn.disabled = Boolean(state.webLoginBusy);
@@ -434,7 +494,7 @@
       ? d.systemPrompt
       : ((state.settings && state.settings.defaultSystemPrompt) || '');
     if (els.systemPromptHint) {
-      els.systemPromptHint.textContent = '当前 AI 来源独立保存；修改后点击底部“保存并应用”生效；选择权限时，权限范围说明会自动追加在提示词后面。';
+      els.systemPromptHint.textContent = '修改后点击“保存并应用”生效；权限范围会自动追加在提示词后。';
     }
   }
 
@@ -448,16 +508,8 @@
     els.webPanel.hidden = !isWeb;
     els.baseUrlField.hidden = isWeb;
     els.apiKeyField.hidden = isWeb;
-    if (isWeb) {
-      var selectedVendor = currentWebVendor();
-      els.selectedProviderName.textContent = '当前：网页账号额度 · ' + selectedVendor.name;
-      renderWebPanel();
-    } else {
-      els.selectedProviderName.textContent = '当前：' + item.name;
-    }
-    els.apiDesc.textContent = item.kind === 'local' && localEngine
-      ? item.description + ' 当前部署渠道：' + localEngine.name + '。'
-      : item.description + (item.hint ? ' ' + item.hint : '');
+    if (isWeb) renderWebPanel();
+    els.selectedProviderName.textContent = '当前使用：' + activeProviderName();
 
     els.baseUrl.value = d.baseUrl || '';
     els.model.value = d.model || '';
@@ -473,11 +525,11 @@
     els.clearKeyRow.hidden = !d.hasKey;
     els.clearKey.checked = Boolean(d.clearKey);
     if (item.kind === 'local') {
-      els.keyHint.textContent = '本地服务通常不需要 API Key；仅当服务端启用了鉴权（例如 llama-server --api-key，或局域网/远程代理）才填写。';
+      els.keyHint.textContent = '仅服务端启用鉴权时填写。';
     } else if (item.keyOptional) {
-      els.keyHint.textContent = 'API Key 可选：仅当接口需要鉴权时填写；使用系统加密后只保存在本机，并只会发送到上面的接口地址。';
+      els.keyHint.textContent = '需要鉴权时填写；加密保存在本机。';
     } else {
-      els.keyHint.textContent = '密钥使用系统加密后仅保存在本机，只会发送到上面的接口地址。';
+      els.keyHint.textContent = '加密保存在本机，仅发送到上面的接口地址。';
     }
     closeModelMenu();
     renderModelList();
@@ -554,6 +606,7 @@
     renderProviderGrid();
     renderThinkingOptions();
     renderForm();
+    renderThemeOptions();
     els.alwaysOnTop.checked = state.settings ? state.settings.alwaysOnTop !== false : true;
     els.screenContext.checked = state.settings ? state.settings.screenContext === true : false;
     els.computerControl.checked = state.settings ? state.settings.computerControl !== false : true;
@@ -565,7 +618,14 @@
     opts = opts || {};
     state.settings = settings;
     state.currentProvider = settings.provider || 'deepseek';
+    state.savedProvider = settings.provider || 'deepseek';
+    state.savedWebVendor = webProviderFromSettings(settings, 'web') || 'deepseek';
     state.providerCategory = categoryOf(catalogItem(state.currentProvider));
+    if (state.providerCategory === 'api') {
+      state.lastApiProvider = state.currentProvider;
+    } else if (!state.lastApiProvider || categoryOf(catalogItem(state.lastApiProvider)) !== 'api') {
+      state.lastApiProvider = categoryOf(catalogItem(state.savedProvider)) === 'api' ? state.savedProvider : 'deepseek';
+    }
     state.drafts = {};
     for (var i = 0; i < state.catalog.length; i += 1) {
       var item = state.catalog[i];
@@ -583,17 +643,19 @@
         systemPrompt: item.kind === 'web' ? '' : fallbackPrompt,
       };
       if (item.kind === 'local') state.drafts[item.id].localOptions = localDraftFromSettings(p.localOptions);
-      if (item.kind === 'web') state.drafts[item.id].webProvider = p.webProvider || 'deepseek';
+      if (item.kind === 'web') state.drafts[item.id].webProvider = webProviderFromSettings(settings, item.id) || 'deepseek';
     }
     state.webAuth = (settings.providers && settings.providers.web && settings.providers.web.web)
       || { loggedIn: false, provider: 'deepseek', accounts: {} };
     state.models = {};
     state.permissionMode = settings.permissionMode || 'full';
     state.allowedDirectory = typeof settings.allowedDirectory === 'string' ? settings.allowedDirectory : '';
+    state.theme = normalizeTheme(settings.theme);
+    applyTheme(state.theme);
     renderAll();
     if (state.appInfo) {
       els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
-        + ' · 按 Esc 或关闭窗口只会收起设置；Jimi 仍驻留在系统托盘。按 Ctrl+Alt+J 或 Ctrl+Alt+Space 可随时唤醒。';
+        + ' · Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。';
       els.fineprint.title = '数据保存在：' + state.appInfo.dataDir;
     }
   }
@@ -622,6 +684,7 @@
       provider: state.currentProvider,
       permissionMode: state.permissionMode || 'full',
       allowedDirectory: String(state.allowedDirectory || '').trim(),
+      theme: normalizeTheme(state.theme),
       alwaysOnTop: els.alwaysOnTop.checked,
       screenContext: els.screenContext.checked,
       computerControl: els.computerControl.checked,
@@ -637,7 +700,7 @@
     var d = currentDraft();
     if (item.kind === 'web') {
       var vendor = currentWebVendor();
-      if (!webVendorLoggedIn(vendor.id)) return setStatus('请先登录自己的 ' + vendor.name + ' 网页账号，再获取模型列表。', 'error');
+      if (!webVendorLoggedIn(vendor.id)) return setStatus('请先登录 ' + webVendorName(vendor) + ' 账号，再获取模型列表。', 'error');
     } else if (!d.baseUrl) {
       return setStatus('请先填写接口地址 Base URL。', 'error');
     }
@@ -647,7 +710,7 @@
     state.loadingModels = true;
     els.fetchModelsBtn.disabled = true;
     els.fetchModelsBtn.textContent = '获取中…';
-    setStatus('正在从 ' + item.name + ' 获取模型列表…', 'busy');
+    setStatus('正在从 ' + providerDisplayName(item) + ' 获取模型列表…', 'busy');
     try {
       var res = await api.listModels({ provider: state.currentProvider, providers: { [state.currentProvider]: d } });
       if (!res || !res.ok) {
@@ -681,9 +744,15 @@
     state.testing = true;
     els.testBtn.disabled = true;
     els.testBtn.textContent = '测试中…';
-    setStatus('正在连接 ' + item.name + '…', 'busy');
+    var isWeb = item.kind === 'web';
+    var targetVendor = isWeb ? currentWebVendor() : null;
+    var testDraft = isWeb ? Object.assign({}, d, { webProvider: targetVendor.id }) : d;
+    var targetName = isWeb ? webVendorName(targetVendor) + ' 网页账号额度' : providerDisplayName(item);
+    setStatus('正在连接 ' + targetName + '…', 'busy');
     try {
-      var res = await api.testProvider({ provider: state.currentProvider, providers: { [state.currentProvider]: d } });
+      var testPayload = { provider: state.currentProvider, providers: { [state.currentProvider]: testDraft } };
+      if (isWeb) testPayload.webProvider = targetVendor.id;
+      var res = await api.testProvider(testPayload);
       if (res && res.ok) setStatus(res.message || '连接成功。', 'ok');
       else setStatus((res && res.message) || '连接失败。', 'error');
     } catch (err) {
@@ -737,19 +806,19 @@
     var vendor = currentWebVendor();
     state.webLoginBusy = true;
     if (state.currentProvider === 'web') renderWebPanel();
-    setStatus('正在打开 ' + vendor.name + ' 登录页面…', 'busy');
+    setStatus('正在打开 ' + webVendorName(vendor) + ' 登录页…', 'busy');
     try {
       var res = await api.webLogin(vendor.id);
       if (!res || !res.ok) {
         setStatus((res && res.error) || '无法打开网页登录窗口。', 'error');
       } else if (res.existing) {
         setStatus(res.external
-          ? '系统浏览器登录窗口已经打开，请在该浏览器里完成登录；检测到登录成功后会自动保存并关闭这个专用窗口。'
-          : '登录窗口已经打开：可查看状态或退出后切换账号。', '');
+          ? '请在系统浏览器中完成登录，成功后会自动保存。'
+          : '登录窗口已打开，登录成功后会自动保存。', '');
       } else if (res.external) {
-        setStatus('已用 ' + (res.browser || '系统浏览器') + ' 打开 ' + vendor.name + ' 官方登录页：请在外部浏览器里登录自己的账号，登录成功后回到 Jimi 会自动保存并关闭这个专用登录窗口。', '');
+        setStatus('已打开系统浏览器，请登录 ' + webVendorName(vendor) + '；成功后会自动保存。', '');
       } else {
-        setStatus('请在打开的 ' + vendor.name + ' 官方网页窗口里登录自己的账号；登录成功后会自动保存会话。', '');
+        setStatus('请在弹出的窗口中登录 ' + webVendorName(vendor) + '；成功后会自动保存。', '');
       }
     } catch (err) {
       setStatus('打开网页登录窗口失败：' + (err && err.message ? err.message : '未知错误'), 'error');
@@ -764,7 +833,7 @@
     var vendor = currentWebVendor();
     state.webLoginBusy = true;
     if (state.currentProvider === 'web') renderWebPanel();
-    setStatus('正在退出 ' + vendor.name + ' 网页账号并清除该服务的本机独立会话…', 'busy');
+    setStatus('正在退出 ' + webVendorName(vendor) + ' 账号并清除本机会话…', 'busy');
     try {
       var res = await api.webLogout(vendor.id);
       if (!res || !res.ok) {
@@ -774,7 +843,7 @@
       var accounts = Object.assign({}, state.webAuth && state.webAuth.accounts ? state.webAuth.accounts : {});
       accounts[vendor.id] = { loggedIn: false };
       state.webAuth = Object.assign({}, state.webAuth || {}, { loggedIn: false, provider: vendor.id, accounts: accounts });
-      setStatus('已退出 ' + vendor.name + ' 网页账号并清除该服务会话；其他网页账号、AI 来源和已有对话不受影响。', 'ok');
+      setStatus('已退出 ' + webVendorName(vendor) + ' 账号并清除本机会话。', 'ok');
     } catch (err) {
       setStatus('退出网页账号失败：' + (err && err.message ? err.message : '未知错误'), 'error');
     } finally {
@@ -795,10 +864,26 @@
         if (category === 'local') {
           state.currentProvider = 'local';
         } else if (category === 'web') {
+          var webDraft = state.drafts.web;
+          if (!webDraft) {
+            webDraft = state.drafts.web = { webProvider: state.savedWebVendor || 'deepseek', model: '' };
+          }
+          var vendor = webVendorById(webDraft.webProvider || state.savedWebVendor || 'deepseek');
+          webDraft.webProvider = vendor.id;
+          var vendorModels = (vendor.models || []).map(function (m) { return m.id; });
+          if (!webDraft.model || vendorModels.indexOf(webDraft.model) < 0) webDraft.model = vendorModels[0] || '';
           state.currentProvider = 'web';
         } else if (categoryOf(catalogItem(state.currentProvider)) !== 'api') {
-          var firstApi = state.catalog.filter(function (item) { return categoryOf(item) === 'api'; })[0];
-          state.currentProvider = firstApi ? firstApi.id : 'deepseek';
+          var preferredApi = state.lastApiProvider && categoryOf(catalogItem(state.lastApiProvider)) === 'api'
+            ? state.lastApiProvider
+            : '';
+          if (!preferredApi && categoryOf(catalogItem(state.savedProvider)) === 'api') preferredApi = state.savedProvider;
+          if (!preferredApi) {
+            var firstApi = state.catalog.filter(function (item) { return categoryOf(item) === 'api'; })[0];
+            preferredApi = firstApi ? firstApi.id : 'deepseek';
+          }
+          state.currentProvider = preferredApi;
+          state.lastApiProvider = preferredApi;
         }
         renderProviderGrid();
         renderForm();
@@ -827,13 +912,14 @@
         state.currentProvider = 'web';
         renderProviderGrid();
         renderForm();
-        setStatus('已选择 ' + vendor.name + ' 网页账号，登录后点击“保存并应用”。', '');
+        setStatus('已选择 ' + webVendorName(vendor) + '，登录后点击“保存并应用”。', '');
         markDirty();
         return;
       }
       if (id === state.currentProvider) return;
       captureForm();
       state.currentProvider = id;
+      if (categoryOf(catalogItem(id)) === 'api') state.lastApiProvider = id;
       renderProviderGrid();
       renderForm();
       setStatus('已选择 ' + catalogItem(id).name + '，填写配置后点击“保存并应用”。', '');
@@ -861,7 +947,6 @@
       closeModelMenu();
       els.localEngineHint.textContent = newEngine.hint || '';
       els.model.placeholder = newEngine.modelPlaceholder || '模型名称';
-      els.apiDesc.textContent = currentItem().description + ' 当前部署渠道：' + newEngine.name + '。';
       updateLocalContextHint(newEngine);
       renderModelList();
       markDirty();
@@ -955,7 +1040,7 @@
     els.webLoginBtn.addEventListener('click', loginWebAccount);
     els.webLogoutBtn.addEventListener('click', logoutWebAccount);
     els.quitBtn.addEventListener('click', function () {
-      setStatus('正在退出 Jimi…', 'busy');
+      setStatus('正在退出 Navi…', 'busy');
       api.quitApp();
     });
     if (typeof api.onWebAuthChanged === 'function') {
@@ -968,7 +1053,7 @@
         if (state.currentProvider === 'web') {
           renderWebPanel();
           if (!wasLoggedIn && webVendorLoggedIn(vendor.id) && !state.saving) {
-            setStatus(vendor.name + ' 网页账号已登录，可点击“测试连接”或“保存并应用”。', 'ok');
+            setStatus(webVendorName(vendor) + ' 账号已登录，保存后生效。', 'ok');
           }
         }
       });
@@ -992,6 +1077,18 @@
       markDirty();
       els.systemPrompt.focus();
     });
+    if (els.themeGrid) {
+      els.themeGrid.addEventListener('click', function (event) {
+        var card = event.target.closest ? event.target.closest('.theme-card') : null;
+        if (!card) return;
+        var id = card.getAttribute('data-theme');
+        if (!THEME_IDS[id] || id === state.theme) return;
+        state.theme = id;
+        applyTheme(id);
+        renderThemeOptions();
+        markDirty();
+      });
+    }
     els.alwaysOnTop.addEventListener('change', markDirty);
     els.screenContext.addEventListener('change', markDirty);
     els.computerControl.addEventListener('change', markDirty);
@@ -1037,7 +1134,6 @@
     els.providerGrid = $('providerGrid');
     els.selectedProviderName = $('selectedProviderName');
     els.apiPanel = $('apiPanel');
-    els.apiDesc = $('apiDesc');
     els.localPanel = $('localPanel');
     els.localParamsPanel = $('localParamsPanel');
     els.localEngine = $('localEngine');
@@ -1085,6 +1181,7 @@
     els.allowedDirectoryHint = $('allowedDirectoryHint');
     els.browseAllowedDirBtn = $('browseAllowedDirBtn');
     els.alwaysOnTop = $('alwaysOnTop');
+    els.themeGrid = $('themeGrid');
     els.screenContext = $('screenContext');
     els.computerControl = $('computerControl');
     els.autoStart = $('autoStart');

@@ -4,17 +4,16 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>设置 · Jimi</title>
+  <title>设置 · Navi</title>
   <link rel="stylesheet" href="settings.css">
 </head>
 <body>
   <div class="settings-stage">
     <section class="panel" aria-label="设置">
       <header class="titlebar">
-        <div class="title-mark" aria-hidden="true">J</div>
+        <div class="title-mark" aria-hidden="true"><i class="mark-glyph"></i></div>
         <div class="title-copy">
-          <div class="title-main">Jimi 设置</div>
-          <div class="title-sub">选择 AI 来源，配置模型、思考强度、提示词、权限、桌面行为与自动操作</div>
+          <div class="title-main">Navi 设置</div>
         </div>
         <div class="title-spacer"></div>
         <button type="button" class="close-btn" id="closeBtn" title="关闭设置" aria-label="关闭设置">
@@ -23,20 +22,37 @@
       </header>
 
       <div class="scroll-area" id="scrollArea">
+        <section class="section theme-section" id="themeSection">
+          <div class="section-head">
+            <h2>外观主题</h2>
+          </div>
+          <div class="theme-grid" id="themeGrid" role="radiogroup" aria-label="外观主题">
+            <button type="button" class="theme-card" data-theme="cmd" role="radio" aria-checked="false">
+              <span class="theme-swatch theme-swatch-cmd" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="theme-copy"><strong>CMD 黑白</strong></span>
+              <span class="theme-check" aria-hidden="true">■</span>
+            </button>
+            <button type="button" class="theme-card" data-theme="dos" role="radio" aria-checked="false">
+              <span class="theme-swatch theme-swatch-dos" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="theme-copy"><strong>DOS 蓝</strong></span>
+              <span class="theme-check" aria-hidden="true">■</span>
+            </button>
+          </div>
+        </section>
+
         <section class="section">
           <div class="section-head">
             <h2>AI 来源</h2>
-            <span class="section-note">先选类别：API / 本地 / 网页</span>
           </div>
-          <div class="provider-tabs" id="providerTabs" role="tablist" aria-label="模型类别">
+          <div class="provider-tabs" id="providerTabs" role="tablist" aria-label="AI 来源">
             <button type="button" class="provider-tab" data-category="api" role="tab" aria-selected="true">
-              <strong>API</strong><span>云端接口</span>
+              <strong>API</strong>
             </button>
             <button type="button" class="provider-tab" data-category="local" role="tab" aria-selected="false">
-              <strong>本地</strong><span>本机推理</span>
+              <strong>本地</strong>
             </button>
             <button type="button" class="provider-tab" data-category="web" role="tab" aria-selected="false">
-              <strong>网页</strong><span>账号额度</span>
+              <strong>网页反代</strong>
             </button>
           </div>
           <div class="provider-grid" id="providerGrid" role="radiogroup" aria-label="AI 来源"></div>
@@ -49,21 +65,19 @@
           </div>
 
           <div class="form-panel" id="apiPanel">
-            <p class="provider-desc" id="apiDesc"></p>
-
             <div class="web-box" id="webPanel" hidden>
               <div class="web-status">
                 <div class="web-status-copy">
-                  <strong id="webAccountTitle">网页账号额度</strong>
+                  <strong id="webAccountTitle">网页反代</strong>
                   <span id="webStatusText">尚未登录</span>
                 </div>
                 <span class="web-dot" id="webStatusDot" aria-hidden="true"></span>
               </div>
               <div class="web-actions">
-                <button type="button" class="soft-btn small" id="webLoginBtn">登录网页账号</button>
-                <button type="button" class="soft-btn small" id="webLogoutBtn" hidden>退出网页账号</button>
+                <button type="button" class="soft-btn small" id="webLoginBtn">登录账号</button>
+                <button type="button" class="soft-btn small" id="webLogoutBtn" hidden>退出账号</button>
               </div>
-              <p class="web-note" id="webNote">DeepSeek 在 Jimi 的内置登录窗口里登录。GPT / Claude / Gemini 会用本机受支持的 Google Chrome 或 Microsoft Edge 打开官方登录页（Google 不允许在 Jimi 内嵌窗口里登录）：在外部浏览器里登录完成后回到 Jimi 即可，程序会自动导入登录状态并关闭这个专用登录窗口。每个服务使用独立的本机会话分区，登录凭据加密保存；Jimi 只在本机回环地址反代对应网页额度，不读取你的登录密码。网页账号只用于文字对话、总结、读图 OCR 文字等不操作电脑的工作，不会向网页端发送工具定义，也不能点击或控制其他软件。在上方“网页”卡片里切换服务。</p>
+              <p class="web-note" id="webNote">仅使用自己的账号；登录会话加密保存在本机，只做文字与读图。</p>
             </div>
 
             <div class="local-box" id="localPanel" hidden>
@@ -91,7 +105,7 @@
                 <button type="button" class="soft-btn small" id="fetchModelsBtn">获取模型</button>
               </div>
               <div class="model-menu" id="modelMenu" role="listbox" aria-label="模型列表" hidden></div>
-              <div class="field-hint" id="modelHint">可手动输入，或点击“获取模型”从服务读取列表。</div>
+              <div class="field-hint" id="modelHint">可手动输入，或点击“获取模型”。</div>
             </div>
 
             <div class="field" id="apiKeyField">
@@ -100,7 +114,7 @@
                 <input id="apiKey" type="password" spellcheck="false" autocomplete="new-password" placeholder="sk-...">
                 <button type="button" class="soft-btn small" id="toggleKeyBtn" title="显示或隐藏密钥">显示</button>
               </div>
-              <div class="field-hint" id="keyHint">密钥使用系统加密后仅保存在本机，只会发送到上面的接口地址。</div>
+              <div class="field-hint" id="keyHint">加密保存在本机，仅发送到上面的接口地址。</div>
               <label class="check-line" id="clearKeyRow" hidden>
                 <input type="checkbox" id="clearKey"><span>清除已保存的 API Key</span>
               </label>
@@ -109,7 +123,7 @@
             <div class="local-box" id="localParamsPanel" hidden>
               <div class="local-box-head">
                 <strong>本地推理参数</strong>
-                <span>0 或留空表示使用服务端默认值</span>
+                <span>留空或 0 = 服务端默认</span>
               </div>
               <div class="local-grid">
                 <div class="field">
@@ -129,15 +143,15 @@
                   <input id="localTopP" type="number" min="0" max="1" step="0.05" placeholder="服务端默认">
                 </div>
               </div>
-              <div class="field-hint" id="localContextHint">控制发给本地模型的上下文长度；建议不超过服务端实际加载的上下文窗口。</div>
+              <div class="field-hint" id="localContextHint">与本地服务上下文窗口保持一致；0 表示不限制。</div>
               <label class="check-line local-thinking-line">
                 <input type="checkbox" id="localSendThinking">
-                <span>向服务端发送思考强度参数（reasoning_effort / chat_template_kwargs；不支持的部署方案可取消）</span>
+                <span>发送思考强度参数（不支持时可取消）</span>
               </label>
               <div class="field">
                 <label for="localExtraBody">自定义请求参数 <span class="label-hint">JSON 对象，可选</span></label>
                 <textarea id="localExtraBody" class="local-json" rows="2" spellcheck="false" placeholder='例如 {"seed": 42, "repeat_penalty": 1.05}'></textarea>
-                <div class="field-hint">会合并进 /chat/completions 请求体，适合填写各部署方案特有的采样参数；必须是合法 JSON 对象。</div>
+                <div class="field-hint">合并到 /chat/completions 请求体，须为合法 JSON 对象。</div>
               </div>
             </div>
           </div>
@@ -146,13 +160,12 @@
         <section class="section" id="modelChatSection">
           <div class="section-head">
             <h2>模型与对话</h2>
-            <span class="section-note">当前 AI 来源独立保存；也可以在悬浮框右侧的滑杆按钮中快速切换</span>
           </div>
           <div class="form-panel">
             <div class="field">
               <label for="thinkingSelect">思考强度</label>
               <select id="thinkingSelect" class="select-input"></select>
-              <div class="field-hint" id="thinkingHint">控制当前来源下推理模型的思考深度；不同来源会映射为各自支持的参数，修改互不影响。</div>
+              <div class="field-hint" id="thinkingHint">只对当前来源生效，各来源分别保存。</div>
             </div>
           </div>
         </section>
@@ -160,13 +173,12 @@
         <section class="section" id="permissionSection">
           <div class="section-head">
             <h2>权限</h2>
-            <span class="section-note">全局生效，决定 Jimi 能访问哪些内容</span>
           </div>
           <div class="form-panel">
             <div class="field">
               <label>访问权限</label>
               <div class="perm-grid" id="permissionGrid" role="radiogroup" aria-label="访问权限"></div>
-              <div class="field-hint" id="permissionHint">决定 Jimi 能访问哪些内容：完全开放可使用整台电脑；限制区域只能读取指定文件夹；仅限聊天只能进行文字对话。</div>
+              <div class="field-hint" id="permissionHint">仅“完全开放”可读取屏幕和操作电脑。</div>
             </div>
 
             <div class="field" id="allowedDirField" hidden>
@@ -175,7 +187,7 @@
                 <input id="allowedDirectory" type="text" spellcheck="false" placeholder="选择或填写允许访问的文件夹路径">
                 <button type="button" class="soft-btn small" id="browseAllowedDirBtn">选择文件夹</button>
               </div>
-              <div class="field-hint" id="allowedDirectoryHint">限制区域权限下，Jimi 只能读取和引用这个文件夹及其子文件夹中的文件；不会读取屏幕，也不能操作电脑。</div>
+              <div class="field-hint" id="allowedDirectoryHint">仅可读取该文件夹内的文件。</div>
             </div>
           </div>
         </section>
@@ -183,15 +195,14 @@
         <section class="section" id="systemPromptSection">
           <div class="section-head">
             <h2>系统提示词</h2>
-            <span class="section-note">当前 AI 来源独立保存；网页来源不发送系统提示词</span>
           </div>
           <div class="form-panel">
             <div class="field">
-              <label for="systemPrompt">提示词内容 <span class="label-hint">留空保存会恢复默认提示词</span></label>
-              <textarea id="systemPrompt" class="prompt-input" rows="6" maxlength="8000" spellcheck="false" placeholder="填写你希望 Jimi 遵循的系统提示词…"></textarea>
+              <label for="systemPrompt">提示词内容 <span class="label-hint">留空恢复默认</span></label>
+              <textarea id="systemPrompt" class="prompt-input" rows="6" maxlength="8000" spellcheck="false" placeholder="填写你希望 Navi 遵循的系统提示词…"></textarea>
               <div class="prompt-actions">
-                <div class="field-hint" id="systemPromptHint">修改后点击底部“保存并应用”生效；选择权限时，权限范围说明会自动追加在提示词后面。</div>
-                <button type="button" class="soft-btn small" id="resetPromptBtn" title="恢复为 Jimi 默认系统提示词">恢复默认</button>
+                <div class="field-hint" id="systemPromptHint">修改后点击“保存并应用”生效。</div>
+                <button type="button" class="soft-btn small" id="resetPromptBtn" title="恢复默认系统提示词">恢复默认</button>
               </div>
             </div>
           </div>
@@ -207,7 +218,7 @@
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-copy">
                 <strong>始终置顶</strong>
-                <small>悬浮在其他窗口上方，随时可以召唤。</small>
+                <small>悬浮在其他窗口上方。</small>
               </span>
             </label>
             <div class="divider"></div>
@@ -216,7 +227,7 @@
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-copy">
                 <strong>每条消息自动读取屏幕</strong>
-                <small>默认关闭：平时不读取屏幕，只有你在消息里要求看屏幕、当前页面或桌面时才按需读取；打开后每条消息都会自动截屏并附带窗口信息发送给 AI。仅在“完全开放”权限下生效。</small>
+                <small>开启后每条消息自动附带屏幕截图；仅“完全开放”可用。</small>
               </span>
             </label>
             <div class="divider"></div>
@@ -225,7 +236,7 @@
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-copy">
                 <strong>允许操作电脑</strong>
-                <small>允许 Jimi 按你的指令移动鼠标、点击按钮、填写表单、输入文字、按快捷键、滚动页面、打开应用和切换窗口。需要当前模型支持工具调用与看图；操作期间悬浮窗会自动隐藏，完成后恢复，关闭此开关会立即停止当前操作。仅在“完全开放”权限下生效。</small>
+                <small>允许点击、输入、打开应用等；仅“完全开放”可用。</small>
               </span>
             </label>
             <div class="divider"></div>
@@ -234,18 +245,18 @@
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-copy">
                 <strong>开机自动启动</strong>
-                <small>登录 Windows 后自动在系统托盘常驻，不主动弹出窗口。</small>
+                <small>登录 Windows 后自动驻留托盘。</small>
               </span>
             </label>
           </div>
-          <p class="fineprint" id="fineprint">按 Esc 或关闭窗口只会收起设置；Jimi 仍驻留在系统托盘。按 Ctrl+Alt+J 或 Ctrl+Alt+Space 可随时唤醒。</p>
+          <p class="fineprint" id="fineprint">Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。</p>
         </section>
       </div>
 
       <footer class="footer">
         <div class="status-line" id="statusLine" role="status" aria-live="polite">修改后点击“保存并应用”生效。</div>
         <div class="footer-actions">
-          <button type="button" class="btn secondary" id="quitBtn" title="完全退出 Jimi（托盘不可用时也可从这里退出）">退出 Jimi</button>
+          <button type="button" class="btn secondary" id="quitBtn" title="完全退出 Navi（托盘不可用时也可从这里退出）">退出 Navi</button>
           <button type="button" class="btn secondary" id="testBtn">测试连接</button>
           <button type="button" class="btn primary" id="saveBtn">保存并应用</button>
         </div>

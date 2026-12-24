@@ -12,6 +12,7 @@ const {
 } = require('./web-catalog');
 
 const MAX_MESSAGES = 40;
+const THEME_IDS = new Set(['cmd', 'dos']);
 // DeepSeek 已下线的旧模型别名（deepseek-chat / deepseek-reasoner 于 2026-07-24 停止使用），升级后统一指向当前的 deepseek-flash。
 const DEEPSEEK_LEGACY_MODELS = new Set([
   'deepseek-chat',
@@ -66,6 +67,7 @@ function createDefaultConfig() {
     systemPrompt: SYSTEM_PROMPT,
     permissionMode: 'full',
     allowedDirectory: '',
+    theme: 'cmd',
     alwaysOnTop: true,
     autoStart: false,
     // 默认关闭：平时不读取屏幕，只在用户明确要求看屏幕/页面/桌面时读取。
@@ -142,6 +144,7 @@ class Store {
     out.systemPrompt = legacyPrompt;
     out.alwaysOnTop = out.alwaysOnTop !== false;
     out.autoStart = out.autoStart === true;
+    out.theme = THEME_IDS.has(src.theme) ? src.theme : 'cmd';
     // v3 之前“感知当前窗口”默认开启；升级到 v3 时统一改成默认关闭（按需读取），
     // 之后用户在设置里手动开启才会逐条自动读取。
     out.screenContext = loadedVersion >= 3 ? src.screenContext === true : false;
@@ -362,6 +365,7 @@ class Store {
           const account = p.webAccounts && p.webAccounts[vendor.id] ? p.webAccounts[vendor.id] : null;
           accounts[vendor.id] = { loggedIn: Boolean(account && account.authEnc) };
         }
+        providers[item.id].webProvider = activeVendor;
         providers[item.id].web = {
           loggedIn: accounts[activeVendor].loggedIn,
           provider: activeVendor,
@@ -381,6 +385,7 @@ class Store {
       defaultSystemPrompt: SYSTEM_PROMPT,
       permissionMode: this.config.permissionMode,
       allowedDirectory: this.config.allowedDirectory || '',
+      theme: THEME_IDS.has(this.config.theme) ? this.config.theme : 'cmd',
       alwaysOnTop: this.config.alwaysOnTop,
       autoStart: this.config.autoStart,
       screenContext: this.config.screenContext === true,
@@ -414,6 +419,10 @@ class Store {
       const prompt = draft.systemPrompt.replace(/\r\n/g, '\n').trim();
       if (prompt.length > 8000) return { ok: false, error: '系统提示词过长，请控制在 8000 字以内。' };
       topPrompt = prompt || SYSTEM_PROMPT;
+    }
+    if (draft.theme !== undefined) {
+      if (!THEME_IDS.has(draft.theme)) return { ok: false, error: '未知的外观主题。' };
+      next.theme = draft.theme;
     }
     if (typeof draft.alwaysOnTop === 'boolean') next.alwaysOnTop = draft.alwaysOnTop;
     if (typeof draft.autoStart === 'boolean') next.autoStart = draft.autoStart;

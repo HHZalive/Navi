@@ -6,7 +6,7 @@ const { spawn } = require('child_process');
 
 const HELPER_NAME = 'automation-helper.ps1';
 const HELPER_SOURCE = path.join(__dirname, HELPER_NAME);
-const NATIVE_DLL_NAME = 'JimiNative.dll';
+const NATIVE_DLL_NAME = 'NaviNative.dll';
 const NATIVE_DLL_SOURCE = path.join(__dirname, NATIVE_DLL_NAME);
 const MAX_TYPE_CHARS = 6000;
 

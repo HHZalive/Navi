@@ -254,7 +254,7 @@ class WebQuotaService {
       return;
     }
     if (!this._authorized(req)) {
-      sendJson(res, 401, { error: { message: '网页额度反代鉴权失败，请从 Jimi 内调用该地址。', type: 'web_quota_error', code: 'WEB_PROXY_UNAUTHORIZED' } });
+      sendJson(res, 401, { error: { message: '网页额度反代鉴权失败，请从 Navi 内调用该地址。', type: 'web_quota_error', code: 'WEB_PROXY_UNAUTHORIZED' } });
       return;
     }
     let pathname = '';
@@ -304,7 +304,7 @@ class WebQuotaService {
     let token = '';
     try { token = String(this.getToken(vendor) || ''); } catch (_) { token = ''; }
     if (!token) {
-      throw localHttpError(`尚未登录 ${vendorInfo.name} 网页账号，请在 Jimi 设置中选择该服务并点击“登录网页账号”。`, 401, 'WEB_AUTH_REQUIRED');
+      throw localHttpError(`尚未登录 ${vendorInfo.name} 网页账号，请在 Navi 设置中选择该服务并点击“登录网页账号”。`, 401, 'WEB_AUTH_REQUIRED');
     }
     let cookie = '';
     if (this.getCookie) {
@@ -320,7 +320,7 @@ class WebQuotaService {
       if (this.geminiChat) adapter = { chat: this.geminiChat };
       else adapter = new GeminiWebAdapter({ origin: upstreamBase, cookie, fetchImpl: this.fetchImpls.gemini || this.fetchImpl });
     } else if (vendor === 'gpt') {
-      if (!this.gptChat) throw localHttpError('ChatGPT 网页会话管理器尚未就绪，请重新启动 Jimi 后再试。', 503, 'WEB_GPT_UNAVAILABLE');
+      if (!this.gptChat) throw localHttpError('ChatGPT 网页会话管理器尚未就绪，请重新启动 Navi 后再试。', 503, 'WEB_GPT_UNAVAILABLE');
       adapter = { chat: this.gptChat };
     } else {
       throw localHttpError(`暂不支持网页服务“${vendor}”。`, 400, 'WEB_VENDOR_UNSUPPORTED');

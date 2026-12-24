@@ -36,8 +36,8 @@ function claudeError(message, status = 502, code = 'WEB_UPSTREAM') {
 function authMessage(status = 401) {
   return claudeError(
     status === 403
-      ? 'Claude 网页请求被 Cloudflare 或账号策略拦截，请在 Jimi 的 Claude 登录窗口打开网页完成验证后重试。'
-      : 'Claude 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录 Claude。',
+      ? 'Claude 网页请求被 Cloudflare 或账号策略拦截，请在 Navi 的 Claude 登录窗口打开网页完成验证后重试。'
+      : 'Claude 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 Claude。',
     status === 403 ? 403 : 401,
     status === 403 ? 'WEB_CLAUDE_CHALLENGE' : 'WEB_AUTH_REQUIRED',
   );

@@ -2,7 +2,7 @@
 
 /**
  * 多渠道网页额度 Electron 端到端：服务选择、GPT 网页 Cookie 登录、
- * 隐藏 Chromium 官方页面式输入/发送/流式读取，以及设置页“退出 Jimi”。
+ * 隐藏 Chromium 官方页面式输入/发送/流式读取，以及设置页“退出 Navi”。
  * 全部使用本地模拟页面，不连接真实账号。
  */
 
@@ -55,17 +55,17 @@ async function main() {
   let app = null;
   let stderr = '';
   try {
-    console.log('\n■ 启动 Jimi：多渠道网页额度 + 模拟 ChatGPT 登录与页面');
+    console.log('\n■ 启动 Navi：多渠道网页额度 + 模拟 ChatGPT 登录与页面');
     app = await electron.launch({
-      executablePath: process.env.JIMI_E2E_EXECUTABLE || require('electron'),
-      args: process.env.JIMI_E2E_EXECUTABLE ? ['--no-sandbox'] : ['.', '--no-sandbox'],
+      executablePath: process.env.NAVI_E2E_EXECUTABLE || require('electron'),
+      args: process.env.NAVI_E2E_EXECUTABLE ? ['--no-sandbox'] : ['.', '--no-sandbox'],
       cwd: ROOT,
       env: {
         ...process.env,
         DESKTOP_ASSISTANT_TEST: '1',
         DESKTOP_ASSISTANT_DATA_DIR: DATA_DIR,
-        JIMI_E2E_WEB_LOGIN_URLS: JSON.stringify({ gpt: gpt.loginUrl }),
-        JIMI_E2E_WEB_APP_URLS: JSON.stringify({ gpt: gpt.appUrl }),
+        NAVI_E2E_WEB_LOGIN_URLS: JSON.stringify({ gpt: gpt.loginUrl }),
+        NAVI_E2E_WEB_APP_URLS: JSON.stringify({ gpt: gpt.appUrl }),
       },
       timeout: 30000,
     });
@@ -107,7 +107,7 @@ async function main() {
     await settings.click('.provider-tile[data-web-vendor="claude"]');
     check((await settings.locator('#model').inputValue()) === 'claude-web-haiku-5-5' && (await settings.locator('#webAccountTitle').innerText()).includes('Claude'), '切换到 Claude 后模型默认值、账号标题同步切换');
     await settings.click('.provider-tile[data-web-vendor="gemini"]');
-    check((await settings.locator('#model').inputValue()) === 'gemini-web-3-8-flash' && (await settings.locator('#modelHint').innerText()).includes('Gemini'), '切换到 Gemini 后模型默认值、提示同步切换');
+    check((await settings.locator('#model').inputValue()) === 'gemini-web-3-8-flash' && (await settings.locator('#modelHint').innerText()).includes('gemini-web-3-8-flash'), '切换到 Gemini 后模型默认值、提示同步切换');
     await settings.click('.provider-tile[data-web-vendor="gpt"]');
     check((await settings.locator('#model').inputValue()) === 'gpt-web-default' && (await settings.locator('#webAccountTitle').innerText()).includes('GPT'), '切换到 GPT 后使用 ChatGPT 网页模型');
     await shot(settings, '01-multi-vendor-gpt-login.png');
@@ -128,7 +128,7 @@ async function main() {
     const diskGpt = fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8');
     check(Boolean(cfgGpt.providers.web.webAccounts.gpt.authEnc) && !diskGpt.includes('cookie-session') && !cfgGpt.providers.web.webAccounts.claude.authEnc, 'GPT 登录标记加密保存，且不污染 Claude / Gemini / 原 API 凭据');
     const parts = fs.existsSync(path.join(DATA_DIR, 'Partitions')) ? fs.readdirSync(path.join(DATA_DIR, 'Partitions')) : [];
-    check(parts.some((name) => name.toLowerCase().includes('jimi-web-gpt')), 'GPT 登录使用独立持久化分区 jimi-web-gpt');
+    check(parts.some((name) => name.toLowerCase().includes('navi-web-gpt')), 'GPT 登录使用独立持久化分区 navi-web-gpt');
     await shot(settings, '02-multi-vendor-gpt-logged-in.png');
 
     console.log('\n■ 测试连接：隐藏 Chromium 驱动官方页面式输入框');
@@ -183,7 +183,7 @@ async function main() {
     } catch (_) {
       imageReplyOk = false;
     }
-    check(imageReplyOk, 'GPT 网页只返回图片、没有正文时不会等到超时，图片能回到 Jimi 对话');
+    check(imageReplyOk, 'GPT 网页只返回图片、没有正文时不会等到超时，图片能回到 Navi 对话');
     const convImg = readJson(path.join(DATA_DIR, 'conversation.json'));
     const lastImg = convImg.messages[convImg.messages.length - 1];
     check(lastImg.status === 'done' && lastImg.meta && Array.isArray(lastImg.meta.images) && lastImg.meta.images.length === 1, 'GPT 生成的图片已写入消息附件');
@@ -195,11 +195,11 @@ async function main() {
     await settings2.waitForLoadState('domcontentloaded');
     await settings2.waitForSelector('#quitBtn', { timeout: 15000 });
     await settings2.waitForTimeout(300);
-    check(await settings2.locator('#quitBtn').isVisible() && (await settings2.locator('#quitBtn').innerText()).includes('退出 Jimi'), '设置页提供始终可见的“退出 Jimi”按钮，托盘不可用时也能退出');
+    check(await settings2.locator('#quitBtn').isVisible() && (await settings2.locator('#quitBtn').innerText()).includes('退出 Navi'), '设置页提供始终可见的“退出 Navi”按钮，托盘不可用时也能退出');
     const closed = new Promise((resolve) => app.once('close', () => resolve(true)));
     await settings2.click('#quitBtn');
     const didQuit = await Promise.race([closed, new Promise((resolve) => setTimeout(() => resolve(false), 6000))]);
-    check(didQuit === true, '点击“退出 Jimi”后应用进程完整退出');
+    check(didQuit === true, '点击“退出 Navi”后应用进程完整退出');
     if (didQuit) app = null;
   } finally {
     if (app) {

@@ -174,7 +174,7 @@ async function testProxy() {
     const first = await postChat({
       model: 'deepseek-web-default',
       reasoning_effort: 'medium',
-      messages: [{ role: 'system', content: '你是 Jimi。' }, { role: 'user', content: '网页账号你好' }],
+      messages: [{ role: 'system', content: '你是 Navi。' }, { role: 'user', content: '网页账号你好' }],
       stream: false,
     });
     const firstBody = await first.json();
@@ -182,7 +182,7 @@ async function testProxy() {
     check(first.status === 200 && msg && msg.content === '你好，网页额度已接通。' && msg.reasoning_content.includes('先确认'), '非流式请求通过本机反代返回正文与思考内容');
     const c1 = mock.state.completions[0];
     check(c1 && c1.validPow && c1.chatSessionId === mock.state.sessions[0], '适配器先创建网页会话，再携带有效 PoW 调 completion');
-    check(c1 && c1.modelType === 'default' && c1.thinkingEnabled === true && c1.prompt.includes('你是 Jimi。') && c1.prompt.includes('网页账号你好'), '网页请求包含 system、user、模型类型与 thinking_enabled');
+    check(c1 && c1.modelType === 'default' && c1.thinkingEnabled === true && c1.prompt.includes('你是 Navi。') && c1.prompt.includes('网页账号你好'), '网页请求包含 system、user、模型类型与 thinking_enabled');
     const paths = mock.state.requests.map((item) => item.path);
     check(paths.slice(0, 3).join(',') === '/api/v0/chat_session/create,/api/v0/chat/create_pow_challenge,/api/v0/chat/completion', '请求顺序为 create session → PoW challenge → completion');
     check(mock.state.requests.every((item) => item.path === '/api/v0/chat_session/create' || item.authorization === 'Bearer mock-web-token'), '上游请求仅使用已登录账号的 Bearer 令牌');
@@ -289,7 +289,7 @@ async function testMoreProviders() {
 
     const claudeRes = await postChat({
       model: 'claude-web-haiku-5-5', reasoning_effort: 'high', stream: false,
-      messages: [{ role: 'system', content: '你是 Jimi。' }, { role: 'user', content: 'Claude 网页你好' }],
+      messages: [{ role: 'system', content: '你是 Navi。' }, { role: 'user', content: 'Claude 网页你好' }],
     });
     const claudeBody = await claudeRes.json();
     const claudeMsg = claudeBody.choices && claudeBody.choices[0].message;
@@ -297,7 +297,7 @@ async function testMoreProviders() {
     const c = mock.state.claudeCompletions[0];
     check(c && c.path.includes('/organizations/org-chat/chat_conversations/') && c.path.endsWith('/completion'), 'Claude 选择带 chat 能力的组织并新建临时会话 completion');
     check(c.body.model === 'claude-haiku-5-5' && c.body.effort === 'high' && c.body.thinking_mode === 'auto' && c.body.create_conversation_params && c.body.create_conversation_params.is_temporary === true, 'Claude 模型、思考 effort 与临时会话参数正确映射');
-    check(c.body.prompt.includes('你是 Jimi。') && c.body.prompt.includes('Claude 网页你好') && Array.isArray(c.body.attachments) && c.body.files.length === 0, 'Claude prompt 包含 system 与 user，附件数组保持空结构');
+    check(c.body.prompt.includes('你是 Navi。') && c.body.prompt.includes('Claude 网页你好') && Array.isArray(c.body.attachments) && c.body.files.length === 0, 'Claude prompt 包含 system 与 user，附件数组保持空结构');
     check(c.headers['anthropic-client-platform'] === 'web_claude_ai' && c.headers['anthropic-client-sha'] === '0123456789abcdef0123456789abcdef01234567' && c.headers.cookie.includes('sessionKey=mock-claude-session') && c.headers['content-encoding'] === 'gzip', 'Claude 请求携带网页客户端头、构建戳、Cookie 与 gzip 编码');
 
     const claudeStream = await postChat({
@@ -311,19 +311,19 @@ async function testMoreProviders() {
 
     const geminiRes = await postChat({
       model: 'gemini-web-3-8-flash', reasoning_effort: 'medium', stream: false,
-      messages: [{ role: 'system', content: '你是 Jimi。' }, { role: 'user', content: 'Gemini 网页你好' }],
+      messages: [{ role: 'system', content: '你是 Navi。' }, { role: 'user', content: 'Gemini 网页你好' }],
     });
     const geminiBody = await geminiRes.json();
     const geminiMsg = geminiBody.choices && geminiBody.choices[0].message;
     check(geminiRes.status === 200 && geminiMsg.content === '你好，Gemini 网页额度已接通。' && geminiMsg.reasoning_content.includes('先理解问题'), 'Gemini StreamGenerate 经反代返回正文与 thoughts');
     const g = mock.state.geminiCompletions[0];
-    check(g && g.prompt.includes('你是 Jimi。') && g.prompt.includes('Gemini 网页你好') && g.form.at === 'mock-at-token', 'Gemini 从页面参数读取 at 并提交 f.req 表单');
+    check(g && g.prompt.includes('你是 Navi。') && g.prompt.includes('Gemini 网页你好') && g.form.at === 'mock-at-token', 'Gemini 从页面参数读取 at 并提交 f.req 表单');
     check(Array.isArray(g.modelHeader) && g.modelHeader[4] === '56fdd199312815e2' && g.modelHeader[15] === 2 && typeof g.modelHeader[16] === 'string' && g.modelHeader[7] === true, 'Gemini 模型哈希、思考深度与请求 UUID 头正确映射');
     check(g.inner[45] === true && g.query.bl === 'mock-bl-value' && g.query['f.sid'] === '1798000000' && g.headers['x-same-domain'] === '1' && g.headers.cookie.includes('__Secure-1PSID='), 'Gemini 临时对话标记、页面 token 与同域 Cookie 完整传递');
 
     const gptRes = await postChat({
       model: 'gpt-web-default', reasoning_effort: 'low', stream: true,
-      messages: [{ role: 'system', content: '你是 Jimi。' }, { role: 'user', content: 'GPT 网页你好' }],
+      messages: [{ role: 'system', content: '你是 Navi。' }, { role: 'user', content: 'GPT 网页你好' }],
     });
     const gptParsed = collect(await gptRes.text());
     check(gptRes.status === 200 && gptParsed.text === 'GPT 网页额度已接通。' && gptParsed.reasoning.includes('GPT 网页思考') && gptParsed.done, 'GPT 浏览器传输经反代输出 OpenAI SSE 正文与思考');
@@ -463,7 +463,7 @@ async function testWebTransportFixes() {
 
 function testStore() {
   section('配置存储：令牌加密、网页来源校验与原有 API 来源隔离');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jimi-web-store-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'navi-web-store-'));
   try {
     const crypto = {
       encrypt: (plain) => 'testenc:' + Buffer.from(plain, 'utf8').toString('base64'),
@@ -533,15 +533,15 @@ function testExternalLoginHelpers() {
   const sessionDetails = toElectronCookie(all[2]);
   check(sessionDetails && sessionDetails.expirationDate === undefined && sessionDetails.domain === 'chatgpt.com', '会话 Cookie 不写 expirationDate，host-only Cookie 保留原始 domain');
   check(mapSameSite('None') === 'no_restriction' && mapSameSite('Strict') === 'strict' && mapSameSite('') === 'unspecified', 'CDP SameSite 映射为 Electron 枚举');
-  check(externalProfileDir('C:\\data\\Jimi', 'gpt') === path.join('C:\\data\\Jimi', 'web-login-browser', 'gpt'), '外部登录专用 profile 位于 Jimi 数据目录的 web-login-browser 下');
+  check(externalProfileDir('C:\\data\\Navi', 'gpt') === path.join('C:\\data\\Navi', 'web-login-browser', 'gpt'), '外部登录专用 profile 位于 Navi 数据目录的 web-login-browser 下');
   const externalProxy = new ExternalLoginSession({ vendor: WEB_VENDOR_MAP.gpt, proxyUrl: 'http://127.0.0.1:12003' });
   check(externalProxy.proxyUrl === 'http://127.0.0.1:12003', '外部系统浏览器登录会话接收当前 VPN 代理地址，登录窗口不会直连');
-  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jimi-browser-detect-'));
+  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'navi-browser-detect-'));
   try {
     const fakeExe = path.join(fakeDir, 'fake-chrome.exe');
     fs.writeFileSync(fakeExe, '');
-    const detected = findSupportedBrowser({ JIMI_EXTERNAL_BROWSER: fakeExe });
-    check(detected && detected.path === fakeExe && detected.name === '指定浏览器', '支持通过 JIMI_EXTERNAL_BROWSER 指定受支持浏览器路径');
+    const detected = findSupportedBrowser({ NAVI_EXTERNAL_BROWSER: fakeExe });
+    check(detected && detected.path === fakeExe && detected.name === '指定浏览器', '支持通过 NAVI_EXTERNAL_BROWSER 指定受支持浏览器路径');
     check(findSupportedBrowser({ ProgramFiles: path.join(fakeDir, 'none1'), 'ProgramFiles(x86)': path.join(fakeDir, 'none2'), LOCALAPPDATA: path.join(fakeDir, 'none3') }) === null, '找不到 Chrome / Edge 时返回空，主进程会给出明确提示');
   } finally {
     fs.rmSync(fakeDir, { recursive: true, force: true });

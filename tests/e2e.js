@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * Jimi 桌面助手 · 端到端回归测试
+ * Navi 桌面助手 · 端到端回归测试
  *
  * 覆盖：
- *  1. 主界面：Jimi 胶囊框、旧配置迁移、模型/思考强度/权限快捷选项
+ *  1. 主界面：Navi 胶囊框、旧配置迁移、模型/思考强度/权限快捷选项
  *  2. 设置：11 个 AI 来源、DeepSeek 直连配置、Key 加密、思考强度、权限模式
  *  3. API 对话：流式输出、上下文、取消、401 错误、快捷选项对请求的影响
  *  4. 本地模型（多部署渠道与推理参数）、云端来源（Kimi）与各来源思考强度参数映射
@@ -204,11 +204,11 @@ function startMockServer() {
             { id: 'call_auto_set', name: 'desktop_set_value', args: { element_id: 'e2', value: 'C:\\Users\\Administrator\\Desktop\\哦金金.md' } },
             { id: 'call_auto_invoke', name: 'desktop_invoke', args: { element_id: 'e3' } },
             { id: 'call_auto_click', name: 'desktop_click', args: { x: 320, y: 180 } },
-            { id: 'call_auto_type', name: 'desktop_type', args: { text: '你好 Jimi', element_id: 'e1' } },
+            { id: 'call_auto_type', name: 'desktop_type', args: { text: '你好 Navi', element_id: 'e1' } },
           ]);
           return;
         }
-        sendFinalText('已完成填写文件名、保存并输入“你好 Jimi”。');
+        sendFinalText('已完成填写文件名、保存并输入“你好 Navi”。');
         return;
       }
 
@@ -395,11 +395,11 @@ async function sendPrompt(page, text) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section 1: main window, Jimi naming & quick options                 */
+/* Section 1: main window, Navi naming & quick options                 */
 /* ------------------------------------------------------------------ */
 
 async function testMainUiAndQuickOptions() {
-  section('主界面、Jimi 命名与快捷选项');
+  section('主界面、Navi 命名与快捷选项');
   const dataDir = freshDir('ui');
   // 旧版本配置迁移：provider=dsh 应迁移到 DeepSeek 官方直连，并补齐新字段。
   fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({
@@ -417,12 +417,18 @@ async function testMainUiAndQuickOptions() {
 
   const { app, page } = await launchApp(dataDir);
 
-  check((await page.title()) === 'Jimi', '窗口标题为 Jimi');
+  check((await page.title()) === 'Navi', '窗口标题为 Navi');
   check((await page.locator('.welcome-card, .suggest-chip').count()) === 0, '没有欢迎卡、建议问题等花哨内容');
   check(await page.locator('#composer').isVisible(), '胶囊对话框可见');
   check(await page.locator('#sendBtn').isDisabled(), '空输入时发送按钮禁用');
   check(await page.locator('#clearBtn').isDisabled(), '空对话时新对话按钮禁用');
-  check(normalizedText(await page.locator('.brand-mark').innerText()) === 'J', '左侧标志已改为 Jimi 的 J 字图标');
+  const brandMark = await page.evaluate(() => {
+    const el = document.querySelector('.brand-mark .mark-glyph');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { mask: cs.webkitMaskImage || cs.maskImage || '', size: el.getBoundingClientRect().width };
+  });
+  check(Boolean(brandMark) && /navi-mark\.svg/.test(brandMark.mask) && brandMark.size > 10, '左侧标志为细线 N+A 连体字标');
 
   const layout = await page.evaluate(() => {
     const composer = document.getElementById('composer');
@@ -457,12 +463,12 @@ async function testMainUiAndQuickOptions() {
       settingsIsGear: Boolean(settingsPath && settingsPath.getAttribute('d').startsWith('M12.22 2') && settingsCircle && settingsCircle.getAttribute('r') === '3'),
     };
   });
-  check(layout.radius >= 24 && layout.composerHeight >= 56 && layout.composerHeight <= 84, '对话框为长条大圆角胶囊造型（高 ' + Math.round(layout.composerHeight) + 'px）');
+  check(layout.radius <= 2 && layout.composerHeight >= 56 && layout.composerHeight <= 84, '对话框为 DOS 直角方框终端造型（圆角 ' + layout.radius + 'px，高 ' + Math.round(layout.composerHeight) + 'px）');
   check(layout.stageWidth === 440, '界面宽度固定为 440px');
   check(layout.composerDrag === 'drag' && layout.inputDrag === 'no-drag' && layout.actionsDrag === 'no-drag' && layout.providerDrag === 'drag', '胶囊整框可拖动，输入框与按钮区不触发拖动');
   check(layout.feedDisplay === 'none', '无消息时输出区隐藏，界面只有胶囊框');
   check(layout.panelHidden === true, '选项面板默认收起，不额外占空间');
-  check(layout.providerInsideComposer && layout.providerBelowInput && layout.providerInsideComposerBox && layout.providerInsideStage, '模型与状态信息位于黑底胶囊内部、输入行下方');
+  check(layout.providerInsideComposer && layout.providerBelowInput && layout.providerInsideComposerBox && layout.providerInsideStage, '模型与状态信息位于窗口框内部、输入行下方');
   check(layout.panelAfterComposer, '模型选项面板位于输入胶囊下方');
   check(layout.settingsIsGear, '设置按钮使用齿轮图标');
 
@@ -635,13 +641,17 @@ async function testSettingsAndApi(mock) {
   const { app, page } = await launchApp(dataDir);
   const settings = await openSettings(app, page);
 
-  check((await settings.title()) === '设置 · Jimi', '设置窗口标题为“设置 · Jimi”');
+  check((await settings.title()) === '设置 · Navi', '设置窗口标题为“设置 · Navi”');
   const categoryTabs = await settings.locator('.provider-tab').evaluateAll((nodes) => nodes.map((n) => ({ id: n.dataset.category, label: n.querySelector('strong').textContent })));
-  check(categoryTabs.map((t) => t.id).join(',') === 'api,local,web' && categoryTabs.map((t) => t.label).join('|') === 'API|本地|网页', 'AI 来源收纳为 API / 本地 / 网页 三个类别');
+  check(categoryTabs.map((t) => t.id).join(',') === 'api,local,web' && categoryTabs.map((t) => t.label).join('|') === 'API|本地|网页反代', 'AI 来源收纳为 API / 本地 / 网页反代 三个类别');
+  const categorySubLabels = await settings.locator('.provider-tab span').count();
+  check(categorySubLabels === 0, 'AI 来源类别只显示名称，不再附带小字说明');
   const tiles = await settings.locator('.provider-tile').evaluateAll((nodes) => nodes.map((n) => ({ id: n.dataset.provider, name: n.querySelector('.tile-name').textContent, checked: n.getAttribute('aria-checked') === 'true' })));
   check(tiles.length === 9, 'API 类别默认列出 9 个来源（8 个云端来源 + 自定义 API）');
   check(tiles.map((t) => t.id).join(',') === 'deepseek,zhipu,kimi,openai,gemini,claude,qwen,minimax,custom', 'API 来源顺序：DeepSeek、GLM、Kimi、GPT、Gemini、Claude、Qwen、MiniMax、自定义 API');
-  check(tiles.map((t) => t.name).join('|') === 'DeepSeek 官方|智谱 GLM|Kimi|GPT（OpenAI）|Gemini|Claude|通义千问 Qwen|MiniMax|自定义 API', '来源名称显示正确');
+  check(tiles.map((t) => t.name).join('|') === 'DeepSeek|智谱 GLM|Kimi|GPT|Gemini|Claude|通义千问|MiniMax|自定义 API', '来源卡片只显示 AI 名称');
+  check(await settings.locator('.provider-grid .tile-desc, .provider-grid .tile-badge').count() === 0, '来源卡片不再显示解释小字和分类徽标');
+  check(await settings.locator('.provider-grid .tile-logo[data-logo]').count() === 9, 'API 来源卡片使用公司标志');
   check(!tiles.some((t) => /harness|dsh|siliconflow|ollama|lmstudio/i.test(t.id + t.name)), '不再出现 DeepSeek Harness、硅基流动、Ollama、LM Studio');
   check(tiles.find((t) => t.id === 'deepseek').checked, '默认选中 DeepSeek 官方直连');
   await settings.click('.provider-tab[data-category="local"]');
@@ -650,10 +660,12 @@ async function testSettingsAndApi(mock) {
   await settings.click('.provider-tab[data-category="web"]');
   const webTiles = await settings.locator('.provider-tile').evaluateAll((nodes) => nodes.map((n) => ({ id: n.dataset.provider, vendor: n.dataset.webVendor, name: n.querySelector('.tile-name').textContent })));
   check(webTiles.length === 4 && webTiles.every((t) => t.id === 'web') && webTiles.map((t) => t.vendor).join(',') === 'deepseek,gpt,claude,gemini', '网页类别列出 DeepSeek / GPT / Claude / Gemini 四个网页账号服务');
-  check(webTiles[0].name.includes('DeepSeek') && webTiles.some((t) => t.name.includes('网页')), '网页服务卡片名称清晰');
+  check(await settings.locator('.provider-grid .tile-badge').count() === 0, '网页反代卡片不再显示“网页”小标签');
+  check(webTiles.map((t) => t.name).join('|') === 'DeepSeek|ChatGPT|Claude|Gemini', '网页反代卡片名称只保留 AI 名称');
+  check(await settings.locator('.provider-grid .tile-logo[data-logo]').count() === 4, '网页反代卡片使用公司标志');
   await settings.click('.provider-tab[data-category="api"]');
   await settings.waitForSelector('.provider-tile[data-provider="deepseek"]');
-  check((await settings.locator('body').innerText()).includes('本地') && (await settings.locator('body').innerText()).includes('网页'), '界面包含“本地”和“网页”类别入口');
+  check((await settings.locator('body').innerText()).includes('本地') && (await settings.locator('body').innerText()).includes('网页反代'), '界面包含“本地”和“网页反代”类别入口');
   check((await settings.locator('#dshDetectBox, #dshPanel').count()) === 0, '设置页已移除 DSH 检测与 DSH 专属配置区');
   const settingsLayout = await settings.evaluate(() => {
     const area = document.getElementById('scrollArea');
@@ -696,6 +708,9 @@ async function testSettingsAndApi(mock) {
   }
   await selectProvider(settings, 'deepseek');
   check((await settings.locator('#baseUrl').inputValue()) === 'https://api.deepseek.com/v1', '切回 DeepSeek 官方保留各自独立配置');
+  await selectProvider(settings, 'openai');
+  check((await settings.locator('#selectedProviderName').innerText()) === '当前使用：DeepSeek', '未保存切换来源时“当前使用”仍显示已保存的 AI 来源');
+  await selectProvider(settings, 'deepseek');
 
   // 思考强度与工作区预设
   const thinkingOpts = await settings.locator('#thinkingSelect option').evaluateAll((list) => list.map((o) => o.value));
@@ -736,7 +751,7 @@ async function testSettingsAndApi(mock) {
   await settings.fill('#baseUrl', mock.state.baseUrl);
   await settings.fill('#model', 'mock-stream');
   await settings.fill('#apiKey', 'sk-mock-secret-123456');
-  const customPrompt = '你是 Jimi，测试专用提示词：回答请带前缀 [T]。';
+  const customPrompt = '你是 Navi，测试专用提示词：回答请带前缀 [T]。';
   await settings.fill('#systemPrompt', customPrompt);
 
   // 校验：限制区域目录不存在时不允许保存
@@ -837,7 +852,7 @@ async function testSettingsAndApi(mock) {
 
   // 第一轮：流式输出 + 思考强度/限制区域权限注入
   const before = mock.state.requests.length;
-  await sendPrompt(page, '你好，Jimi');
+  await sendPrompt(page, '你好，Navi');
   await page.waitForSelector('.assistant-card.pending', { timeout: 5000 });
   await page.waitForFunction(() => {
     const body = document.querySelector('.assistant-card.pending .live-body');
@@ -1248,24 +1263,24 @@ async function testAttachmentsAndVision(mock) {
   check(storedNoteUser.meta && Array.isArray(storedNoteUser.meta.attachments) && storedNoteUser.meta.attachments[0].name === '桌面便签.txt' && storedNoteUser.meta.attachments[0].auto === true, '用户消息元数据记录自动读取的附件');
   check(!('files' in storedNoteUser.meta.attachments[0]) || !String(storedNoteUser.meta.attachments[0].path || '').includes('蓝莓蛋糕'), '附件元数据不含文件正文');
 
-  // 1b) 回归：普通消息含“Jimi”或“请打开 Jimi”时不得误附加桌面 Jimi.lnk
-  fs.writeFileSync(path.join(desktopDir, 'Jimi.lnk'), 'fake shortcut', 'utf8');
+  // 1b) 回归：普通消息含“Navi”或“请打开 Navi”时不得误附加桌面 Navi.lnk
+  fs.writeFileSync(path.join(desktopDir, 'Navi.lnk'), 'fake shortcut', 'utf8');
   const beforeLnk = mock.state.requests.length;
-  await sendPrompt(page, '请只回复 Jimi 测试成功');
-  await waitLastCard(page, 'doneInclude', '请只回复 Jimi 测试成功', 15000);
+  await sendPrompt(page, '请只回复 Navi 测试成功');
+  await waitLastCard(page, 'doneInclude', '请只回复 Navi 测试成功', 15000);
   const reqLnk1 = mock.state.requests[beforeLnk];
   const lnk1Text = typeof reqLnk1.body.messages[reqLnk1.body.messages.length - 1].content === 'string'
     ? reqLnk1.body.messages[reqLnk1.body.messages.length - 1].content : '';
-  check(!lnk1Text.includes('[本地文件：Jimi.lnk]') && !lnk1Text.includes('Jimi.lnk'), '普通消息含 Jimi 时不自动附加或读取 Jimi.lnk');
-  await sendPrompt(page, '请打开 Jimi');
-  await waitLastCard(page, 'doneInclude', '请打开 Jimi', 15000);
+  check(!lnk1Text.includes('[本地文件：Navi.lnk]') && !lnk1Text.includes('Navi.lnk'), '普通消息含 Navi 时不自动附加或读取 Navi.lnk');
+  await sendPrompt(page, '请打开 Navi');
+  await waitLastCard(page, 'doneInclude', '请打开 Navi', 15000);
   const reqLnk2 = mock.state.requests[mock.state.requests.length - 1];
   const lnk2Text = typeof reqLnk2.body.messages[reqLnk2.body.messages.length - 1].content === 'string'
     ? reqLnk2.body.messages[reqLnk2.body.messages.length - 1].content : '';
-  check(!lnk2Text.includes('[本地文件：Jimi.lnk]') && !lnk2Text.includes('Jimi.lnk'), '“请打开 Jimi”不自动附加桌面快捷方式');
+  check(!lnk2Text.includes('[本地文件：Navi.lnk]') && !lnk2Text.includes('Navi.lnk'), '“请打开 Navi”不自动附加桌面快捷方式');
   const convLnk = readJson(path.join(dataDir, 'conversation.json'));
   const lnkUsers = convLnk.messages.filter((m) => m.role === 'user').slice(-2);
-  check(lnkUsers.every((m) => !m.meta || !Array.isArray(m.meta.attachments) || !m.meta.attachments.some((a) => a.name === 'Jimi.lnk')), '对话记录中两条消息均没有被误附加 Jimi.lnk');
+  check(lnkUsers.every((m) => !m.meta || !Array.isArray(m.meta.attachments) || !m.meta.attachments.some((a) => a.name === 'Navi.lnk')), '对话记录中两条消息均没有被误附加 Navi.lnk');
 
   // 2) 只说“桌面上有什么文件”时列出桌面顶层条目
   await sendPrompt(page, '看看我桌面上有什么文件');
@@ -1308,7 +1323,7 @@ async function testAttachmentsAndVision(mock) {
   const overlayShown = await page.evaluate((filePath) => {
     const dt = new DataTransfer();
     dt.items.add(new File(['dummy'], 'dummy.txt', { type: 'text/plain' }));
-    dt.setData('application/x-jimi-paths', JSON.stringify([filePath]));
+    dt.setData('application/x-navi-paths', JSON.stringify([filePath]));
     window.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
     window.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
     return !document.getElementById('dropOverlay').hidden;
@@ -1317,7 +1332,7 @@ async function testAttachmentsAndVision(mock) {
   await page.evaluate((filePath) => {
     const dt = new DataTransfer();
     dt.items.add(new File(['dummy'], 'dummy.txt', { type: 'text/plain' }));
-    dt.setData('application/x-jimi-paths', JSON.stringify([filePath]));
+    dt.setData('application/x-navi-paths', JSON.stringify([filePath]));
     window.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
   }, droppedFile);
   await waitChip('拖入的代码.js');
@@ -1435,7 +1450,7 @@ async function testDesktopAutomation(mock) {
   check(sawLiveTool && (/观察窗口|调用控件|填写控件|输入文字|正在操作电脑/.test(liveToolText) || liveToolText.length > 0), '工具执行期间界面实时显示操作步骤');
 
   const autoDone = await waitLastCard(page, 'doneInclude', '已完成填写文件名', 25000);
-  check(autoDone.text.includes('已完成填写文件名、保存并输入“你好 Jimi”'), '多步工具调用后收到模型的最终中文答复');
+  check(autoDone.text.includes('已完成填写文件名、保存并输入“你好 Navi”'), '多步工具调用后收到模型的最终中文答复');
 
   const coreReqs = mock.state.requests.slice(beforeCore);
   check(coreReqs.length === 3, '多步工具循环共产生 3 次模型请求（观察 -> 填值调用输入 -> 总结）');
@@ -1471,7 +1486,7 @@ async function testDesktopAutomation(mock) {
   check(Boolean(setCall) && setCall.args.element_id === 'e2' && setCall.args.value === 'C:\\Users\\Administrator\\Desktop\\哦金金.md', 'desktop_set_value 原样传递 element_id 与完整路径');
   check(Boolean(invokeCall) && invokeCall.args.element_id === 'e3', 'desktop_invoke 原样传递 element_id');
   check(Boolean(clickCall) && clickCall.args.x === 320 && clickCall.args.y === 180 && clickCall.args.button === 'left' && clickCall.args.clicks === 1, '无控件坐标点击按最新窗口截图坐标换算（mock 窗口 origin 0,0）');
-  check(Boolean(typeCall) && typeCall.args.text === '你好 Jimi' && typeCall.args.element_id === 'e1', '文字输入与聚焦控件参数原样传给自动化执行器');
+  check(Boolean(typeCall) && typeCall.args.text === '你好 Navi' && typeCall.args.element_id === 'e1', '文字输入与聚焦控件参数原样传给自动化执行器');
   check(autoCalls.filter((c) => c.cmd === 'observe').length === 2, '每步操作后都重新观察目标窗口');
 
   const convAuto = readJson(path.join(dataDir, 'conversation.json'));
@@ -1579,7 +1594,7 @@ async function testDesktopBehavior() {
     return { visible: w.isVisible(), destroyed: w.isDestroyed(), state: global.__daTest.getState() };
   });
   check(closedState.destroyed === false && closedState.visible === false, '关闭窗口后仅隐藏，窗口对象未被销毁');
-  check(closedState.state.runtime && closedState.state.appInfo.name === 'Jimi', '主进程仍在后台运行，应用名为 Jimi');
+  check(closedState.state.runtime && closedState.state.appInfo.name === 'Navi', '主进程仍在后台运行，应用名为 Navi');
   check(!page.isClosed(), '隐藏后渲染页面仍保持存活');
 
   await app.evaluate(() => global.__daTest.toggleMainWindowFromShortcut());
@@ -1613,12 +1628,12 @@ async function testDesktopBehavior() {
   await closeApp(second.app);
 
   // 启动器命名管道桥接（--launcher-tray）
-  section('启动器桥接协议（Jimi-Tray-v1）');
+  section('启动器桥接协议（Navi-Tray-v1）');
   const bridgeDir = freshDir('bridge');
   const { app: bridgeApp, page: bridgePage } = await launchApp(bridgeDir, {}, ['--launcher-tray']);
   await bridgePage.waitForTimeout(500);
 
-  const socket = await connectPipe('\\\\.\\pipe\\Jimi-Tray-v1');
+  const socket = await connectPipe('\\\\.\\pipe\\Navi-Tray-v1');
   const reader = makeLineReader(socket);
   const stateMsg = await reader.waitFor((obj) => obj.type === 'state', 6000);
   check(stateMsg && stateMsg.visible === true, '管道连接后 Electron 推送当前窗口可见状态');
@@ -1653,7 +1668,7 @@ async function testDesktopBehavior() {
   socket.write('settings\n');
   const bridgeSettings = await settingsPromise;
   await bridgeSettings.waitForLoadState('domcontentloaded');
-  check((await bridgeSettings.title()) === '设置 · Jimi', 'settings 命令打开 Jimi 设置窗口');
+  check((await bridgeSettings.title()) === '设置 · Navi', 'settings 命令打开 Navi 设置窗口');
   await bridgeSettings.close();
   await sleep(200);
 

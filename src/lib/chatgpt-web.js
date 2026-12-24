@@ -161,7 +161,7 @@ function delay(ms, signal) {
 
 class ChatGptWebPage {
   constructor(options = {}) {
-    this.partition = String(options.partition || 'persist:jimi-web-gpt');
+    this.partition = String(options.partition || 'persist:navi-web-gpt');
     this.getAppUrl = typeof options.getAppUrl === 'function' ? options.getAppUrl : () => GPT_WEB_ORIGIN;
     this.userAgent = String(options.userAgent || '');
     this.onError = typeof options.onError === 'function' ? options.onError : () => {};
@@ -180,7 +180,7 @@ class ChatGptWebPage {
       height: 900,
       show: false,
       skipTaskbar: true,
-      title: 'Jimi · ChatGPT 网页会话',
+      title: 'Navi · ChatGPT 网页会话',
       webPreferences: {
         partition: this.partition,
         contextIsolation: true,
@@ -200,7 +200,7 @@ class ChatGptWebPage {
   }
 
   _debug(message) {
-    if (process.env.JIMI_E2E_WEB_DEBUG === '1') this.onError(new Error('[gpt-debug] ' + message));
+    if (process.env.NAVI_E2E_WEB_DEBUG === '1') this.onError(new Error('[gpt-debug] ' + message));
   }
 
   _state() {
@@ -247,10 +247,10 @@ class ChatGptWebPage {
       const href = state && state.href ? state.href : '';
       const title = state && state.title ? state.title : '';
       if (/\/auth\/login|\/login\b/i.test(href)) {
-        throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录 GPT（ChatGPT）网页账号。', 401, 'WEB_AUTH_REQUIRED');
+        throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 GPT（ChatGPT）网页账号。', 401, 'WEB_AUTH_REQUIRED');
       }
       if (/just a moment|attention required|verify you are human/i.test(title)) {
-        throw gptError('ChatGPT 网页要求进行人机验证，请在 Jimi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
+        throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
       }
       throw err;
     }
@@ -294,8 +294,8 @@ class ChatGptWebPage {
       }
       if (!started) {
         const state = await this._state();
-        if (state && /\/auth\/login|\/login\b/i.test(state.href || '')) throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录 GPT（ChatGPT）网页账号。', 401, 'WEB_AUTH_REQUIRED');
-        if (state && /just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Jimi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
+        if (state && /\/auth\/login|\/login\b/i.test(state.href || '')) throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 GPT（ChatGPT）网页账号。', 401, 'WEB_AUTH_REQUIRED');
+        if (state && /just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
         throw gptError(`ChatGPT 网页没有开始回复（发送按钮：${clickResult}），可能页面结构变化、账号额度受限或需要验证；请在登录窗口打开 ChatGPT 检查后重试。`, 502, 'WEB_GPT_NOT_STARTED');
       }
       const deadline = Date.now() + 240000;
@@ -309,8 +309,8 @@ class ChatGptWebPage {
         const state = await this._state();
         if (!state) continue;
         lastState = state;
-        if (/\/auth\/login|\/login\b/i.test(state.href || '')) throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Jimi 设置中重新登录 GPT（ChatGPT）账号。', 401, 'WEB_AUTH_REQUIRED');
-        if (/just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Jimi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
+        if (/\/auth\/login|\/login\b/i.test(state.href || '')) throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 GPT（ChatGPT）账号。', 401, 'WEB_AUTH_REQUIRED');
+        if (/just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
         const text = String(state.text || '').trim();
         if (text && text !== previousText) {
           let delta = '';

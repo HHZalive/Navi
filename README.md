@@ -2,23 +2,30 @@
 
 我主要是想做Lain里类似Navi的东西，但是目前只能先用ai搓个框架，美术还得后续补充，所以这个项目随时都有可能会更新。到时候我依然保留原板，大家要是想改成其他的也都可以拿去改。
 
-![Jimi 主界面](docs/01-pill.png)
+![Navi 主界面](docs/01-pill.png)
+
+界面采用复古终端风格，设置页顶部可切换两种主题（保存后主窗口同步生效）：
+
+- **CMD 黑白（默认）**：黑底白字、灰阶层次，Windows 命令提示符风格。
+- **DOS 蓝**：IBM 蓝底、青黄高亮。
+
+预览：[CMD 黑白](docs/themes/cmd-main.png) · [DOS 蓝](docs/themes/dos-main.png)。图标是极细线条的 N 与 A 连体字标，两者共用同一条主斜边；API 与网页反代使用各 AI 公司的官方标志。
 
 ## 主要功能
 
 - **三类 AI 来源**：API 云端、本地模型、网页账号额度，统一在一个输入框里使用。
 - **默认按需读屏**：普通聊天不截屏；只有要求“看看当前屏幕 / 刚才的窗口 / 这个软件”时才读取，并截取所有显示器的完整虚拟桌面。
 - **图片与文件**：拖入、选择或直接说出文件名，即可读取图片、文本、代码、Markdown 等内容。
-- **GPT 生图**：使用 ChatGPT 网页账号时可以直接让它生图，生成的图片会自动显示在 Jimi 对话中（Gemini 网页同理）。
-- **桌面自动化**：在“完全开放”权限下打开“允许操作电脑”，可以指挥 Jimi 操作记事本、浏览器、安装程序等窗口。
+- **GPT 生图**：使用 ChatGPT 网页账号时可以直接让它生图，生成的图片会自动显示在 Navi 对话中（Gemini 网页同理）。
+- **桌面自动化**：在“完全开放”权限下打开“允许操作电脑”，可以指挥 Navi 操作记事本、浏览器、安装程序等窗口。
 - **托盘与全局快捷键**：关闭只隐藏到托盘，后台继续运行；`Ctrl + Alt + J` 或 `Ctrl + Alt + Space` 可随时呼出 / 收起。
 
 ## 下载与启动
 
-从 [GitHub Releases](https://github.com/HHZalive/Jimi/releases) 下载 `Jimi-1.0.1-win32-x64.zip` 并解压：
+从 [GitHub Releases](https://github.com/HHZalive/Navi/releases) 下载 `Navi-1.0.3-win32-x64.zip` 并解压：
 
-1. 双击根目录的 `Jimi.exe` 启动（会自动转交给 `%LOCALAPPDATA%\Jimi\` 下的安装副本）。
-2. 首次使用点胶囊右侧的齿轮打开设置，选择 AI 来源并填写配置，点“测试连接”后“保存并应用”。
+1. 双击根目录的 `Navi.exe` 启动（会自动转交给 `%LOCALAPPDATA%\Navi\` 下的安装副本）。
+2. 首次使用点窗口右侧的齿轮打开设置，选择 AI 来源并填写配置，点“测试连接”后“保存并应用”。
 3. 需要卸载时运行同目录的 `Uninstall.exe`；静默卸载使用 `Uninstall.exe --silent`。
 
 > 本版本未做代码签名，首次运行若出现 Windows SmartScreen 提示，点“更多信息 → 仍要运行”即可。发布包不包含 API Key、本机配置、Cookie 或对话记录。
@@ -29,7 +36,7 @@
 | --- | --- | --- |
 | **API** | DeepSeek、智谱 GLM、Kimi、GPT、Gemini、Claude、通义千问 Qwen、MiniMax、自定义 API | 填自己的 Base URL、模型和 API Key；自定义 API 可连接任意 OpenAI 兼容地址，Key 可选；Key 用 Windows 系统加密后只保存在本机 |
 | **本地模型** | llama.cpp、Ollama、LM Studio、vLLM、SGLang、KoboldCpp、LocalAI、Text Generation WebUI、Jan、自定义 OpenAI 兼容服务 | 可调上下文长度、最大输出、温度、Top P、是否发送思考参数和自定义请求 JSON |
-| **网页** | DeepSeek、ChatGPT、Claude、Gemini 网页账号 | 登录自己的网页账号，由本机回环反代使用网页额度；不需要 API Key，不发送工具定义；支持文字、读图 OCR 文字，账号支持时 ChatGPT / Gemini 网页可在 Jimi 内直接生图 |
+| **网页** | DeepSeek、ChatGPT、Claude、Gemini 网页账号 | 登录自己的网页账号，由本机回环反代使用网页额度；不需要 API Key，不发送工具定义；支持文字、读图 OCR 文字，账号支持时 ChatGPT / Gemini 网页可在 Navi 内直接生图 |
 
 “思考强度”统一提供 **关闭 / 低 / 中 / 高**，会按不同来源和模型自动映射成对应参数。模型输入框支持从当前来源拉取模型列表，也可以手动填写模型名。
 
@@ -44,7 +51,7 @@
 - **屏幕读取默认关闭**：只有消息明确要求看屏幕、当前页面、桌面或某个窗口时才触发；截图和页面正文只随当次请求发送，不写入对话记录。
 - **文件名自动定位**：完整文件名、带扩展名或完整路径可直接定位；只写不带扩展名的文件名主体时，需要附近有明确“读取 / 看看 / 分析 / 打开”等意图。自动匹配默认排除 `.lnk`、`.exe`、`.bat`、`.cmd` 等快捷方式和程序文件，这类文件可以手动拖入。
 - **防止旧权限污染**：切换权限后的下一轮请求会注入客户端声明，告知模型此前关于旧权限的结论作废，以当前权限为准。
-- **凭据只存本机**：API Key 使用 Electron `safeStorage` / Windows DPAPI 加密保存在 `%APPDATA%\Jimi\config.json`，设置页不回显明文。
+- **凭据只存本机**：API Key 使用 Electron `safeStorage` / Windows DPAPI 加密保存在 `%APPDATA%\Navi\config.json`，设置页不回显明文。
 
 ## 使用方式
 
@@ -57,7 +64,7 @@
 | 齿轮图标 | 打开完整设置窗口 |
 | `+` | 开始新对话（清空当前对话） |
 | `Esc` / `↓` | 隐藏到托盘；选项面板打开时先收起面板 |
-| `Ctrl + Alt + J` / `Ctrl + Alt + Space` | 全局呼出 / 收起 Jimi |
+| `Ctrl + Alt + J` / `Ctrl + Alt + Space` | 全局呼出 / 收起 Navi |
 
 ### 桌面自动化
 
@@ -71,16 +78,16 @@
 ### 文件与图片
 
 - 图片压缩到最长边 1600px 后随消息发送；模型不支持图片时会自动降级为纯文字重试。
-- **发送图片**：开启“允许操作电脑”且模型支持工具调用时，模型可以用 `jimi_send_image` 把本机图片直接显示在对话中，单条回复最多 4 张；ChatGPT / Gemini 网页自身生成的图片由客户端自动抓取并附在回复里，不依赖工具。
+- **发送图片**：开启“允许操作电脑”且模型支持工具调用时，模型可以用 `navi_send_image` 把本机图片直接显示在对话中，单条回复最多 4 张；ChatGPT / Gemini 网页自身生成的图片由客户端自动抓取并附在回复里，不依赖工具。
 - 文本类文件按 UTF-8 / UTF-16 / GBK 自动解码；单文件最多 18000 字、整轮最多 36000 字，超出会截断。
 - 二进制文件（exe、zip、pptx 等）只读取名称、路径、类型和大小；PDF / Office 文档建议先转成文本或截图。
 
 ## 设置与数据
 
 - **设置页**：AI 来源的连接配置、模型与对话（思考强度 / 权限）、系统提示词、桌面行为（始终置顶、允许操作电脑、每条消息自动读取屏幕、开机自启动）。
-- **数据目录**：默认 `%APPDATA%\Jimi`，可用环境变量 `DESKTOP_ASSISTANT_DATA_DIR` 覆盖；包含 `config.json`、`conversation.json`、网页账号独立分区和临时截图/日志。
-- **彻底退出**：右键托盘图标选“退出 Jimi”，或打开设置页点底部“退出 Jimi”。
-- **卸载**：`Uninstall.exe` 会先结束进程，再清理自启项、快捷方式、`%APPDATA%\Jimi`、`%LOCALAPPDATA%\Jimi` 及临时目录。只删除解压文件夹不会清除这些数据。
+- **数据目录**：默认 `%APPDATA%\Navi`，可用环境变量 `DESKTOP_ASSISTANT_DATA_DIR` 覆盖；包含 `config.json`、`conversation.json`、网页账号独立分区和临时截图/日志。
+- **彻底退出**：右键托盘图标选“退出 Navi”，或打开设置页点底部“退出 Navi”。
+- **卸载**：`Uninstall.exe` 会先结束进程，再清理自启项、快捷方式、`%APPDATA%\Navi`、`%LOCALAPPDATA%\Navi` 及临时目录。只删除解压文件夹不会清除这些数据。
 
 ## 开发与打包
 
@@ -93,13 +100,13 @@ npm test             # 纯 Node 单元测试（图片辅助、输入匹配、网
 npm run test:images  # 图片发送与网页图片抓取测试
 npm run test:e2e     # Electron 端到端回归
 npm run test:web     # 网页额度专项测试（全本地模拟）
-npm run pack         # 打包到 release\ 并安装到 %LOCALAPPDATA%\Jimi
+npm run pack         # 打包到 release\ 并安装到 %LOCALAPPDATA%\Navi
 npm run pack:release # 只生成 GitHub 发布包，不覆盖本机安装
 npm run install:app  # 仅重新安装已有 release 产物
 ```
 
 - 打包脚本会清理并校验产物，确保不含 `config.json`、`conversation.json`、日志或 API Key，并检查项目 `LICENSE`、`THIRD_PARTY_NOTICES.md`、Electron 许可与 Chromium 许可文件齐全。
-- 运行 `npm run test:e2e` 前建议先从托盘退出正在运行的 Jimi，避免全局快捷键和命名管道被占用；测试数据写在 `.tmp-test-data/`。
+- 运行 `npm run test:e2e` 前建议先从托盘退出正在运行的 Navi，避免全局快捷键和命名管道被占用；测试数据写在 `.tmp-test-data/`。
 - 项目结构：`src/main.js` 主进程、`src/renderer/` 界面、`src/lib/` 协议/附件/读屏/自动化模块、`scripts/` 打包与安装脚本、`tests/` 测试。更细的模块说明可直接阅读源码中的中文注释。
 
 ## 已知限制
@@ -107,12 +114,12 @@ npm run install:app  # 仅重新安装已有 release 产物
 - 目前是单一对话，没有多会话列表；点 `+` 会清空当前对话。
 - 网页额度依赖官方网页结构与登录态，GPT / Claude / Gemini 需要用本机 Chrome 或 Edge 登录；不操作电脑，除 ChatGPT / Gemini 网页自身生图外，仅支持文字与读图 OCR 文字。若官方接口或页面结构变化，可能需要更新对应适配器。
 - 没有可访问性控件的自绘/游戏界面会退回截图坐标点击，仍可能因画面变化快或元素太小而点偏。
-- 管理员权限窗口（UAC 提权界面）和 Windows 锁屏界面无法被普通权限的 Jimi 操作。
+- 管理员权限窗口（UAC 提权界面）和 Windows 锁屏界面无法被普通权限的 Navi 操作。
 - 未做代码签名；部分受限环境可能会提示 SmartScreen 或安全软件警告。
 - 托盘图标可能被 Windows 收进 `^` 折叠区，可在“任务栏设置 → 选择哪些图标显示在任务栏上”中开启。
 
 ## 开源与致谢
 
 - 本项目自有代码采用 [MIT License](LICENSE)。
-- 使用开源应用 **Electron 45.8.2** 作为 Windows 运行时；第三方组件与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Jimi 与 Electron、Chromium、Node.js 项目不存在隶属、合作或背书关系。
-- 参与贡献请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题请按 [SECURITY.md](SECURITY.md) 私下报告；也欢迎通过 [Issues](https://github.com/HHZalive/Jimi/issues) 反馈问题。
+- 使用开源应用 **Electron 45.8.2** 作为 Windows 运行时；第三方组件与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Navi 与 Electron、Chromium、Node.js 项目不存在隶属、合作或背书关系。
+- 参与贡献请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题请按 [SECURITY.md](SECURITY.md) 私下报告；也欢迎通过 [Issues](https://github.com/HHZalive/Navi/issues) 反馈问题。
