@@ -2,7 +2,7 @@
 
 /**
  * Linux 发布打包脚本（只在 Linux 上运行）：
- *   1. 用 @electron/packager 生成 release/Navi-linux-x64/
+ *   1. 用 @electron/packager 生成 release/linux/Navi-linux-x64/
  *   2. 清理/校验产物：不能包含 data/、config.json、conversation.json、*.log（不含本机 API Key）
  *   3. 校验并附带 Electron LICENSE、LICENSES.chromium.html、项目 LICENSE 与 THIRD_PARTY_NOTICES.md
  *   4. 组装 AppImage（AppDir + appimagetool，工具自动下载到缓存目录，可用 NAVI_APPIMAGETOOL 指定）
@@ -23,7 +23,7 @@ const { spawnSync } = require('child_process');
 const https = require('https');
 
 const ROOT = path.resolve(__dirname, '..');
-const RELEASE = path.join(ROOT, 'release');
+const RELEASE = path.join(ROOT, 'release', 'linux');
 const APP_NAME = 'Navi';
 const APP_DIR = path.join(RELEASE, `${APP_NAME}-linux-x64`);
 const PACK_TMP = path.join(os.tmpdir(), `navi-pack-${process.pid}`);

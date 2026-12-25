@@ -28,7 +28,7 @@
 
 ### Windows
 
-下载 `Navi-1.3.5-win32-x64.zip` 并解压：
+下载 `Navi-1.3.6-win32-x64.zip` 并解压：
 
 1. 双击根目录的 `Navi.exe` 启动（会自动转交给 `%LOCALAPPDATA%\Navi\` 下的安装副本）。
 2. 首次使用点窗口右侧的齿轮打开设置，选择 AI 来源并填写配置，点“测试连接”后“保存并应用”。
@@ -150,7 +150,7 @@ npm test             # 纯 Node 单元测试（图片辅助、输入匹配、网
 npm run test:images  # 图片发送与网页图片抓取测试
 npm run test:e2e     # Electron 端到端回归
 npm run test:web     # 网页额度专项测试（全本地模拟）
-npm run pack         # 打包到 release\ 并安装到 %LOCALAPPDATA%\Navi
+npm run pack         # 打包到 release\windows\ 并安装到 %LOCALAPPDATA%\Navi
 npm run pack:release # 只生成 GitHub 发布包，不覆盖本机安装
 npm run install:app  # 仅重新安装已有 release 产物
 ```
@@ -162,7 +162,7 @@ npm start
 npm test                # 纯 Node 单元测试（含平台层 tests/platform-linux.test.js）
 npm run test:platform   # 仅平台层单元测试（Windows / Linux 均可运行）
 npm run test:linux:e2e  # Linux 桌面烟测（需 X11 或 Xvfb）
-npm run pack:linux      # 生成 AppImage 与 deb 到 release/
+npm run pack:linux      # 生成 AppImage 与 deb 到 release/linux/
 ```
 
 ```bash

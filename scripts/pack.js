@@ -2,11 +2,11 @@
 
 /**
  * 一键打包脚本：
- *  1. 用 @electron/packager 生成 release/Navi-win32-x64/Navi.exe
+ *  1. 用 @electron/packager 生成 release/windows/Navi-win32-x64/Navi.exe
  *  2. 清理打包产物中的用户数据（data/、config.json、conversation.json、日志），确保发布包不含本机 API Key
- *  3. 编译托盘宿主 release/Navi.exe（带 Navi 图标，托盘常驻，负责拉起主程序）
- *  4. 编译卸载器 release/Uninstall.exe（结束进程、清除数据/Key/截图/自启/快捷方式并自删）
- *  5. 生成 release/Navi-<版本>-win32-x64.zip 发布压缩包并校验其中没有配置/密钥文件
+ *  3. 编译托盘宿主 release/windows/Navi.exe（带 Navi 图标，托盘常驻，负责拉起主程序）
+ *  4. 编译卸载器 release/windows/Uninstall.exe（结束进程、清除数据/Key/截图/自启/快捷方式并自删）
+ *  5. 生成 release/windows/Navi-<版本>-win32-x64.zip 发布压缩包并校验其中没有配置/密钥文件
  *  6. 默认同步安装到 %LOCALAPPDATA%\Navi 并创建桌面快捷方式（--no-install 可跳过安装，只生成发布包）
  */
 
@@ -17,7 +17,7 @@ const { spawnSync } = require('child_process');
 const { installApp, APP_NAME } = require('./install');
 
 const ROOT = path.resolve(__dirname, '..');
-const RELEASE = path.join(ROOT, 'release');
+const RELEASE = path.join(ROOT, 'release', 'windows');
 // 临时目录必须与 release 位于同一盘符（Windows 跨盘 rename 会报 EPERM），且不能位于待打包目录内部。
 const PACK_TMP = path.join(path.dirname(ROOT), '.desktop_assistant_pack_tmp');
 const APP_DIR = path.join(RELEASE, APP_NAME + '-win32-x64');
@@ -118,7 +118,7 @@ function sanitizeAppPayload(appDir) {
       fs.rmSync(path.join(appDir, entry.name), { force: true });
     }
   }
-  // 清理 release 根目录中的旧压缩包，避免被再次打进新包。
+  // 清理 release/windows 目录中的旧压缩包，避免被再次打进新包。
   for (const entry of fs.readdirSync(RELEASE, { withFileTypes: true })) {
     if (entry.isFile() && /\.zip$/i.test(entry.name)) {
       fs.rmSync(path.join(RELEASE, entry.name), { force: true });
@@ -180,7 +180,7 @@ function prepareReleaseLegalFiles(appDir) {
   }
 
   // 项目自身 MIT 许可证与第三方组件声明同时放入：
-  //  1) release/ 根目录（ZIP 发布包根目录可见）
+  //  1) release/windows/ 根目录（ZIP 发布包根目录可见）
   //  2) Navi 应用 resources/（安装目录内随包可见，Electron 自身的 LICENSE 保留在应用根目录）
   const resourcesDir = path.join(appDir, 'resources');
   fs.mkdirSync(resourcesDir, { recursive: true });
@@ -198,7 +198,7 @@ function buildReleaseZip(version) {
   const stageDir = path.join(ROOT, '.tmp-zip-stage');
   fs.rmSync(tmpZip, { force: true });
   fs.rmSync(stageDir, { recursive: true, force: true });
-  // release/ 同时存放 Linux、Android 产物，Windows 压缩包只收录 Windows 分发文件。
+  // 仅收录 Windows 分发文件（release/windows 目录已与其他平台产物分开）。
   fs.mkdirSync(stageDir, { recursive: true });
   try {
     for (const rel of [`${APP_NAME}-win32-x64`, `${APP_NAME}.exe`, 'Uninstall.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
@@ -330,8 +330,8 @@ async function main() {
 
   console.log('[pack] 完成（版本 ' + pkg.version + '）。');
   console.log('        发布压缩包：' + zipPath + '                                   ← 可上传到 GitHub Releases');
-  console.log('        release\\' + LAUNCHER_NAME + '                  ← 分发包入口（会自动转交给已安装副本）');
-  console.log('        release\\' + UNINSTALLER_NAME + '              ← 卸载器（结束进程并清除数据、自启、快捷方式和程序文件）');
+  console.log('        release\\windows\\' + LAUNCHER_NAME + '                  ← 分发包入口（会自动转交给已安装副本）');
+  console.log('        release\\windows\\' + UNINSTALLER_NAME + '              ← 卸载器（结束进程并清除数据、自启、快捷方式和程序文件）');
   if (installed) {
     console.log('        桌面快捷方式 Navi.lnk                      ← 日常直接双击启动（托盘图标可见）');
     console.log('        安装目录：' + installed.installRoot);

@@ -84,7 +84,7 @@ function createDesktopShortcut(installRoot, targetExe) {
 }
 
 function installApp(options = {}) {
-  const releaseDir = options.releaseDir || path.join(ROOT, 'release');
+  const releaseDir = options.releaseDir || path.join(ROOT, 'release', 'windows');
   const srcAppDir = path.join(releaseDir, APP_DIR_NAME);
   const srcLauncher = path.join(releaseDir, LAUNCHER_NAME);
   if (!fs.existsSync(path.join(srcAppDir, APP_NAME + '.exe'))) {

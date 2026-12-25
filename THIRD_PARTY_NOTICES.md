@@ -2,7 +2,7 @@
 
 Navi 桌面助手（以下简称“本项目”）的自有代码采用 **MIT License**，完整条款见仓库根目录的 [`LICENSE`](LICENSE) 以及发布包根目录的 `LICENSE`。
 
-发布包还包含下列第三方组件。本文件随发布包（Windows：`release/THIRD_PARTY_NOTICES.md`、`Navi-win32-x64/resources/THIRD_PARTY_NOTICES.md`；Linux：`Navi-linux-x64/resources/THIRD_PARTY_NOTICES.md`、deb 的 `/usr/share/doc/navi/THIRD_PARTY_NOTICES.md` 与 AppImage 内 `resources/THIRD_PARTY_NOTICES.md`；Android APK：`assets/licenses/NOTICE.md`、`assets/licenses/Apache-2.0.txt`、`assets/licenses/MLKit-NOTICE.txt`）和源码仓库一起分发，用于保留原有版权与许可声明。
+发布包还包含下列第三方组件。本文件随发布包（Windows：`release/windows/THIRD_PARTY_NOTICES.md`、`Navi-win32-x64/resources/THIRD_PARTY_NOTICES.md`；Linux：`Navi-linux-x64/resources/THIRD_PARTY_NOTICES.md`、deb 的 `/usr/share/doc/navi/THIRD_PARTY_NOTICES.md` 与 AppImage 内 `resources/THIRD_PARTY_NOTICES.md`；Android APK：`assets/licenses/NOTICE.md`、`assets/licenses/Apache-2.0.txt`、`assets/licenses/MLKit-NOTICE.txt`）和源码仓库一起分发，用于保留原有版权与许可声明。
 
 ## 运行时组件
 

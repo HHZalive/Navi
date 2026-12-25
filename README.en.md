@@ -29,7 +29,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.3.5-win32-x64.zip` and extract it:
+Download `Navi-1.3.6-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -151,7 +151,7 @@ npm test             # Pure Node unit tests (image helpers, input matching, web 
 npm run test:images  # Image sending and web image capture tests
 npm run test:e2e     # Electron end-to-end regression
 npm run test:web     # Web quota tests (fully local simulation)
-npm run pack         # Package into release\ and install to %LOCALAPPDATA%\Navi
+npm run pack         # Package into release\windows\ and install to %LOCALAPPDATA%\Navi
 npm run pack:release # Only build the GitHub release zip, without overwriting the local installation
 npm run install:app  # Reinstall the existing release artifact only
 ```
@@ -163,7 +163,7 @@ npm start
 npm test                # Pure Node unit tests (including platform layer tests/platform-linux.test.js)
 npm run test:platform   # Platform layer unit tests only (runs on Windows and Linux)
 npm run test:linux:e2e  # Linux desktop smoke test (needs X11 or Xvfb)
-npm run pack:linux      # Build AppImage and deb into release/
+npm run pack:linux      # Build AppImage and deb into release/linux/
 ```
 
 ```bash

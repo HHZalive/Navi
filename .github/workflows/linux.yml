@@ -61,16 +61,16 @@ jobs:
 
       - name: Verify artifacts
         run: |
-          ls -lh release/*.AppImage release/*.deb
-          dpkg-deb -I release/Navi-*-linux-x64.deb | sed -n '1,40p'
-          dpkg-deb -c release/Navi-*-linux-x64.deb | grep -E 'app\.asar|bin/navi|applications/navi\.desktop|doc/navi|icons/hicolor'
+          ls -lh release/linux/*.AppImage release/linux/*.deb
+          dpkg-deb -I release/linux/Navi-*-linux-x64.deb | sed -n '1,40p'
+          dpkg-deb -c release/linux/Navi-*-linux-x64.deb | grep -E 'app\.asar|bin/navi|applications/navi\.desktop|doc/navi|icons/hicolor'
 
       - name: Upload AppImage and deb
         uses: actions/upload-artifact@v4
         with:
           name: navi-linux-x64
           path: |
-            release/*.AppImage
-            release/*.deb
+            release/linux/*.AppImage
+            release/linux/*.deb
           if-no-files-found: error
           retention-days: 7
