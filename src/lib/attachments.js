@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { DOCUMENT_EXTS, documentTypeLabel, extractDocumentText } = require('./document-text');
 
 const MAX_ATTACHMENTS = 8;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
@@ -180,6 +181,21 @@ function inspectFile(filePath, nativeImage) {
       previewDataUrl: thumb.toDataURL(),
     };
   }
+  if (DOCUMENT_EXTS.has(ext)) {
+    try {
+      const parsed = extractDocumentText(filePath, ext);
+      const text = parsed.text;
+      const lines = text ? text.split('\n').length : 0;
+      return {
+        path: filePath, name, kind: 'text', size: stat.size, ext,
+        chars: text.length, lines,
+        summary: `${parsed.label} · ${lines} 行 · ${formatSize(stat.size)}`,
+        previewText: text.slice(0, 260),
+      };
+    } catch (err) {
+      return { error: `无法解析 ${documentTypeLabel(ext)}：${name}（${err && err.message ? err.message : '格式不受支持或文件损坏'}）` };
+    }
+  }
   let buf;
   try { buf = fs.readFileSync(filePath); } catch (_) { return { error: `无法读取文件：${name}` }; }
   const textLike = TEXT_EXTS.has(ext) || !looksBinary(buf);
@@ -290,6 +306,31 @@ async function buildAttachmentPayload(rawPaths, options = {}) {
       continue;
     }
 
+    if (DOCUMENT_EXTS.has(ext)) {
+      let parsed;
+      try {
+        parsed = extractDocumentText(filePath, ext);
+      } catch (err) {
+        const reason = err && err.message ? err.message : '格式不受支持或文件损坏';
+        extraNote = extraNote || `无法解析 ${documentTypeLabel(ext)}：${name}（${reason}）`;
+        blocks.push(`[本地文件：${name}]\n路径：${filePath}\n类型：${documentTypeLabel(ext)}，解析失败：${reason}。未把二进制内容交给模型。\n[/本地文件]`);
+        files.push({ name, path: filePath, kind: 'binary', size: stat.size, summary: `解析失败 · ${formatSize(stat.size)}`, ocrUsed: false });
+        continue;
+      }
+      const totalChars = parsed.text.length;
+      let text = parsed.text;
+      let truncated = Boolean(parsed.truncated);
+      if (text.length > MAX_TEXT_PER_FILE) { text = text.slice(0, MAX_TEXT_PER_FILE); truncated = true; }
+      if (text.length > textBudget) { text = text.slice(0, Math.max(0, textBudget)); truncated = true; }
+      textBudget = Math.max(0, textBudget - text.length);
+      const note = truncated
+        ? `\n…（${parsed.truncated ? '文档内容较长，' : ''}提取到 ${totalChars} 字，已按长度上限截断）`
+        : '';
+      blocks.push(`[本地文件：${name}]\n路径：${filePath}\n类型：${parsed.label}（${totalChars} 字）\n内容：\n${text}${note}\n[/本地文件]`);
+      files.push({ name, path: filePath, kind: 'text', size: stat.size, ext, chars: totalChars, summary: `${parsed.label} · ${totalChars} 字`, ocrUsed: false });
+      continue;
+    }
+
     let buf;
     let partialRead = false;
     try { ({ buf, partialRead } = readTextPrefix(filePath)); } catch (_) { extraNote = extraNote || `无法读取文件：${name}`; continue; }
@@ -309,7 +350,13 @@ async function buildAttachmentPayload(rawPaths, options = {}) {
       continue;
     }
 
-    blocks.push(`[本地文件：${name}]\n路径：${filePath}\n类型：二进制文件（${formatSize(stat.size)}），当前版本无法直接解析其中内容。\n[/本地文件]`);
+    const legacyHints = {
+      '.doc': '旧版 Word 二进制格式（.doc）暂不支持直接提取，请另存为 .docx 后再发送',
+      '.xls': '旧版 Excel 二进制格式（.xls）暂不支持直接提取，请另存为 .xlsx 后再发送',
+      '.ppt': '旧版 PowerPoint 二进制格式（.ppt）暂不支持直接提取，请另存为 .pptx 后再发送',
+    };
+    const legacyHint = legacyHints[ext];
+    blocks.push(`[本地文件：${name}]\n路径：${filePath}\n类型：二进制文件（${formatSize(stat.size)}）${legacyHint ? `，${legacyHint}` : '，当前版本无法直接解析其中内容'}。\n[/本地文件]`);
     files.push({ name, path: filePath, kind: 'binary', size: stat.size, summary: `二进制文件 · ${formatSize(stat.size)}`, ocrUsed: false });
   }
 

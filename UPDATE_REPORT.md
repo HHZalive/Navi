@@ -2,6 +2,29 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.10
+
+版本号升至 **1.3.10**。本次为桌面端文件附件增加办公文档文字提取，避免 `.docx` 等压缩容器文档被当作二进制内容交给模型。
+
+### 一、办公文档文字提取
+
+- 新增 `src/lib/document-text.js` 与 `src/lib/pdf-text.js`：文档解析使用 Node 内置 `zlib` 与纯 JS 实现，不引入第三方依赖，支持 Word（`.docx` / `.docm`）、Excel（`.xlsx` / `.xlsm`）、PowerPoint（`.pptx` / `.pptm`）、OpenDocument（`.odt` / `.ods` / `.odp`）、`.rtf` 与文字版 `.pdf`。
+- Word 提取正文段落与表格单元格；Excel 读取工作表名称、共享字符串与行列表格；PowerPoint 按幻灯片顺序提取文本；OpenDocument 提取文本、表格与演示页面；RTF 跳过字体表等控制目标并还原正文与 Unicode 字符；PDF 解析 FlateDecode 内容流与 ToUnicode 字体映射，支持中文文本。
+- 增加 ZIP 体积与解压总量上限、XML 实体解码和文本长度上限，单文档最多提取 200000 字，再沿用附件单文件 18000 字 / 整轮 36000 字的截断规则；扫描版或缺少字体映射的 PDF 返回无法提取可读文字的明确提示。
+
+### 二、附件检查与发送
+
+- `src/lib/attachments.js` 的 `inspectFile` 对上述文档返回文字类型、行数与预览，不再显示为二进制文件。
+- `buildAttachmentPayload` 将提取出的正文写入附件内容块；解析失败时写入明确的错误提示与附件提示，不把原始二进制交给模型。
+- 旧版 `.doc` / `.xls` / `.ppt` 在附件说明中提示另存为对应新格式；其他二进制文件保持原有元信息说明。
+
+### 三、测试与文档
+
+- 新增 `tests/office-attachments.test.js`，覆盖 DOCX、XLSX、PPTX、ODT、ODS、RTF、PDF 解析、附件检查、附件载荷发送与损坏文档处理，并纳入 `npm test`。
+- 更新 `README.md` 与 `README.en.md` 的附件格式说明及 Windows 下载包名 `Navi-1.3.10-win32-x64.zip`；版本号同步至 1.3.10。
+
+---
+
 ## 1.3.5
 
 版本号升至 **1.3.5**。本次按桌面端代码审查结果修复 Windows / Linux 共用的附件装载、流式响应超时与启动器管道缓冲问题，并补充测试门禁。
