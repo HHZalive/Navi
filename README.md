@@ -40,8 +40,8 @@
 
 下载 `Navi-1.3.0-linux-x64.AppImage` 或 `Navi-1.3.0-linux-x64.deb`（x86_64，X11 / XWayland 会话）：
 
-- **AppImage**：`chmod +x Navi-1.2.0-linux-x64.AppImage && ./Navi-1.2.0-linux-x64.AppImage`。系统没有安装 FUSE 2 时可用 `APPIMAGE_EXTRACT_AND_RUN=1 ./Navi-1.2.0-linux-x64.AppImage` 直接解包运行。
-- **deb**（Debian / Ubuntu）：`sudo apt install ./Navi-1.2.0-linux-x64.deb`，会按需安装 GTK 3、NSS 等 Electron 运行库；之后在应用菜单里打开 Navi，或在终端运行 `navi`。
+- **AppImage**：`chmod +x Navi-1.3.0-linux-x64.AppImage && ./Navi-1.3.0-linux-x64.AppImage`。系统没有安装 FUSE 2 时可用 `APPIMAGE_EXTRACT_AND_RUN=1 ./Navi-1.3.0-linux-x64.AppImage` 直接解包运行。
+- **deb**（Debian / Ubuntu）：`sudo apt install ./Navi-1.3.0-linux-x64.deb`，会按需安装 GTK 3、NSS 等 Electron 运行库；之后在应用菜单里打开 Navi，或在终端运行 `navi`。
 - **可选外部依赖**：读屏 OCR 需要 `tesseract-ocr` 与 `tesseract-ocr-chi-sim`、`tesseract-ocr-jpn` 语言包；桌面自动化与活动窗口读取需要 `xdotool`、`xclip`、`x11-utils`；截图回退方案需要 ImageMagick（`import`）。未安装时对应能力不可用，并会提示缺少的软件包。
 - Ubuntu / Debian 一条命令装齐可选依赖：`sudo apt install tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-jpn xdotool xclip x11-utils imagemagick`。
 
