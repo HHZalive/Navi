@@ -70,7 +70,6 @@ function isDirWritable(dir) {
 let migratedFromLegacy = false;
 const displaySession = platform.getDisplaySession(process.env);
 let trayAvailable = true;
-let overlayFallbackHidden = false;
 const shortcutStatus = { primary: false, alias: false };
 
 function resolveDataDir() {
@@ -123,6 +122,8 @@ let trayHintShown = false;
 let lastAutomationExecutor = null;
 const MAX_AUTOMATION_STEPS = 24;
 const MAX_TOOL_CALLS = 60;
+const MAX_DESKTOP_ACTIONS_PER_BATCH = 8;
+const DESKTOP_BATCH_BOUNDARY_TOOLS = new Set(['desktop_observe', 'desktop_screenshot', 'desktop_windows', 'desktop_launch', 'desktop_focus']);
 const pendingWebImages = { gpt: [], gemini: [] };
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -888,12 +889,12 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
   }
   if (computerControlEnabled) {
     lines.push('本轮已启用桌面自动化工具（desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_type / desktop_key / desktop_focus / desktop_wait / desktop_click / desktop_scroll / desktop_drag / desktop_windows / desktop_screenshot）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
-    lines.push('桌面操作必须严格串行：每次模型回复只发起一个 desktop_* 动作，等待客户端返回新的观察结果后再决定下一步。不得在同一轮并行调用多个 desktop_*；同轮多余的桌面调用会被客户端取消。');
+    lines.push('桌面动作支持连续批处理：同一轮回复可以按顺序发起多个 desktop_* 调用（最多 8 个），例如 desktop_set_value → desktop_set_value → desktop_invoke，或 desktop_click → desktop_type → desktop_key；客户端会连续执行，整批结束后才统一截图观察，不要在每个动作之间等待截图。只把确定连续、不依赖中途新画面的动作放在同一批；需要看新窗口、菜单、对话框或操作结果时，单独调用 desktop_observe（或利用整批结束后的自动观察）拿到新画面再决定下一步。desktop_observe / desktop_screenshot / desktop_windows / desktop_launch / desktop_focus 会结束当前批次，同批其后的调用会被跳过；某个动作失败后，本批其余桌面动作也会跳过。');
     lines.push('查询天气、汇率、新闻、比分等可在线查到的实时信息时，优先调用 web_search（天气查询可直接传城市名），依据结果直接回答，不要为查这类信息打开浏览器或操控桌面；结果不完整或查不到时只说明缺少的范围，不做额外解释。');
     lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 navi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
     lines.push('如果本轮没有附带 [当前屏幕上下文]，用户问“当前屏幕/桌面上有什么/看看我的屏幕/多个显示器显示什么”，或需要查看当前界面/页面/窗口才能回答时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图再回答；如果本轮已附带 [当前屏幕上下文]，直接依据已附带的截图回答。不要凭 desktop_windows 列表里随便一个后台窗口就认定用户正看着它，也不要声称只能看到某个小窗口。');
-    lines.push('操作具体软件遵循语义优先：先用 desktop_launch 或 desktop_observe 拿到最新窗口观察；按钮/菜单/链接/标签页/复选框/单选项用 desktop_invoke；输入框/文件名框用 desktop_set_value；编辑区用 desktop_type（带 element_id）；快捷键用 desktop_key。正常窗口有可交互控件时禁止用 desktop_click(x,y) 代替语义控件；坐标点击即使发了，只要落在可调用/可选择的控件上，客户端也会改为该控件的语义操作。只有窗口控件列表为空（自绘/游戏/远程画面）或目标确实不在任何控件上时才用坐标，坐标必须来自最新一次 desktop_observe 窗口截图或 desktop_screenshot 全屏截图（左上角 0,0）；随附的“当前窗口放大截图”只用于阅读文字，禁止用它的坐标操作，也不要使用 [当前屏幕上下文] 的截图坐标。');
-    lines.push('每次工具执行后客户端都会自动返回新的窗口观察、截图和重新编号的 element_id；旧 element_id 立即失效，不要凭记忆复用。每次行动前先看最新观察；如果弹出“另存为”“确认”等对话框，观察会自动切换到该对话框。');
+    lines.push('操作具体软件遵循语义优先：先用 desktop_launch 或 desktop_observe 拿到最新窗口观察；按钮/菜单/链接/标签页/复选框/单选项用 desktop_invoke；输入框/文件名框用 desktop_set_value；编辑区用 desktop_type（带 element_id）；快捷键用 desktop_key。正常窗口有可交互控件时禁止用 desktop_click(x,y) 代替语义控件；坐标点击即使发了，只要落在可调用/可选择的控件上，客户端也会改为该控件的语义操作。只有窗口控件列表为空（自绘/游戏/远程画面）或目标确实不在任何控件上时才用坐标，坐标必须来自最新一次 desktop_observe 窗口截图或 desktop_screenshot 全屏截图（左上角 0,0）；随附的“当前窗口放大截图”只用于阅读文字，禁止用它的坐标操作，也不要使用 [当前屏幕上下文] 的截图坐标。desktop_click、desktop_drag、desktop_scroll 会自动平滑移动光标到目标位置，不需要先单独调用 desktop_move；desktop_move 只用于触发悬停菜单或提示。');
+    lines.push('每批桌面动作执行完后客户端都会自动返回新的窗口观察、截图和重新编号的 element_id；旧 element_id 立即失效，不要凭记忆复用。每次行动前先看最新观察；如果弹出“另存为”“确认”等对话框，观察会自动切换到该对话框。');
     lines.push('典型例子（记事本保存 .md）：desktop_launch("notepad") → 观察后用 desktop_type（element_id 指向记事本正文控件）输入文字 → desktop_key("Ctrl+Shift+S") 打开“另存为” → 在新观察中用 desktop_set_value 把“文件名”输入框设为完整绝对路径（含盘符、目录和目标文件名，例如 C:\\Users\\<用户名>\\Desktop\\哦金金.md），不要只填短文件名 → 用 desktop_invoke 调用“保存”按钮 → 出现扩展名/覆盖确认时按新观察调用“是/确定/保存” → 确认对话框关闭且标题变成目标文件名。不要操作“保存类型”下拉框、地址栏或左侧文件夹，不要用 Enter 或坐标猜按钮。');
     lines.push('操作浏览器页面时直接在当前页面上使用语义控件或快捷键，不要打开 F12、开发者工具或调试界面；页面没有可读控件时先 desktop_observe，仍读不到再按最新窗口截图坐标操作。点击后界面没变化或连续两次没成功时，先 desktop_observe 重新观察，再换语义控件或快捷键方案，不要反复盲点同一位置。任务完成后核对窗口标题或状态，再简洁汇报实际完成的操作和结果。');
     lines.push('如果现有提示词里写过“不能操作电脑”或“不要调用工具”，以本轮提供的 desktop_* 工具为准；工具调用必须走真实的函数调用通道，不要在正文输出伪造的调用标记。');
@@ -1101,28 +1102,26 @@ function isToolUnsupportedError(err) {
     || /tool_choice|invalid.*tools|tools.*invalid|function calling.*not/i.test(msg);
 }
 
-function setAutomationOverlayHidden(hidden) {
+function setAutomationOverlayPassThrough(active) {
   if (isTestMode || !mainWindow || mainWindow.isDestroyed()) return;
   try {
-    if (hidden) {
-      mainWindow.setAlwaysOnTop(false);
+    if (active) {
+      // 操控期间保持输入/输出框可见，不隐藏也不改透明度；鼠标事件穿透到目标窗口。
+      // Windows 下临时置顶，避免目标窗口最大化时把 Navi 盖住；其余平台临时取消置顶，
+      // 让目标窗口盖在 Navi 上方，避免遮挡目标窗口的截图与点击。
+      mainWindow.setAlwaysOnTop(process.platform === 'win32');
       mainWindow.setIgnoreMouseEvents(true, { forward: true });
-      mainWindow.setOpacity(0);
+      mainWindow.setOpacity(1);
     } else {
       mainWindow.setIgnoreMouseEvents(false);
       mainWindow.setOpacity(1);
+      mainWindow.setAlwaysOnTop(Boolean(store.getConfig().alwaysOnTop));
     }
   } catch (err) {
-    // 某些 Linux 合成器不支持透明/忽略鼠标：退回直接隐藏/显示窗口，保证自动化期间 Navi 不挡路。
+    // 某些窗口管理器不支持忽略鼠标：绝不退回隐藏窗口，自动化结束后统一恢复置顶和交互。
     logError('automationOverlay', err);
     try {
-      if (hidden) {
-        mainWindow.hide();
-        overlayFallbackHidden = true;
-      } else if (overlayFallbackHidden) {
-        mainWindow.show();
-        overlayFallbackHidden = false;
-      }
+      mainWindow.setOpacity(1);
     } catch (_) { /* ignore */ }
   }
 }
@@ -1135,14 +1134,6 @@ function restoreNaviAfterAutomation() {
     mainWindow.setAlwaysOnTop(Boolean(store.getConfig().alwaysOnTop));
   } catch (err) {
     logError('automationRestore', err);
-  }
-  try {
-    if (overlayFallbackHidden) {
-      mainWindow.show();
-      overlayFallbackHidden = false;
-    }
-  } catch (err) {
-    logError('automationRestore.show', err);
   }
 }
 
@@ -1893,12 +1884,13 @@ async function runApiTurn(job, messages, imageCount = 0) {
       const batchState = { obs: null, fullShot: null };
       if (needsDesktopTools) {
         usedDesktopTools = true;
-        setAutomationOverlayHidden(true);
+        setAutomationOverlayPassThrough(true);
       }
       try {
         await delayMs(isTestMode ? 0 : 60);
         ensureJobActive(job);
         let desktopActionsRun = 0;
+        let desktopBatchStopReason = '';
         for (const tc of toolCalls) {
           ensureJobActive(job);
           if (job.toolLog.length >= MAX_TOOL_CALLS) {
@@ -1906,17 +1898,24 @@ async function runApiTurn(job, messages, imageCount = 0) {
             continue;
           }
           const callName = tc && tc.function ? tc.function.name : '';
-          // DeepSeek-V4.1-Flash-1214 会并行发多个工具调用。桌面操作必须串行：
-          // 执行一个动作后先取得新观察，下一轮再执行下一个，避免拿同一张旧画面连点多个位置。
-          if (!executor.isTestMode && isDesktopTool(callName)) {
-            if (desktopActionsRun >= 1) {
+          // 常见 Computer Use 做法：同一轮回复里的连续低层动作按顺序批执行，整批结束才截图观察；
+          // 依赖中途新画面的动作（观察/切窗/启动）或失败的动作用来截断本批，避免拿旧画面继续盲点。
+          if (isDesktopTool(callName)) {
+            let skipReason = '';
+            if (desktopBatchStopReason) {
+              skipReason = `本轮桌面批量动作已停止：${desktopBatchStopReason}`;
+            } else if (desktopActionsRun >= MAX_DESKTOP_ACTIONS_PER_BATCH) {
+              desktopBatchStopReason = `单批最多连续执行 ${MAX_DESKTOP_ACTIONS_PER_BATCH} 个桌面动作`;
+              skipReason = desktopBatchStopReason;
+            }
+            if (skipReason) {
               loopMessages.push({
                 role: 'tool',
                 tool_call_id: tc.id,
                 content: JSON.stringify({
                   ok: false,
                   skipped: true,
-                  error: '桌面操作必须串行：本轮已执行前一个桌面动作，此动作已取消。请先查看随后返回的新窗口观察，再决定下一步。',
+                  error: `${skipReason}。此动作未执行，请查看随后返回的新窗口观察，再决定下一步。`,
                 }),
               });
               continue;
@@ -1926,6 +1925,13 @@ async function runApiTurn(job, messages, imageCount = 0) {
           const payload = await executeAutomationTool(job, executor, tc, step, lastShotMeta, batchState);
           if (callName === 'desktop_launch' && payload && payload.ok) hadLaunch = true;
           loopMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(payload) });
+          if (isDesktopTool(callName)) {
+            if (!payload || !payload.ok) {
+              desktopBatchStopReason = '前一个桌面动作未成功，本批后续桌面动作已跳过';
+            } else if (DESKTOP_BATCH_BOUNDARY_TOOLS.has(callName)) {
+              desktopBatchStopReason = `${callName} 已获取新画面或切换窗口，本批后续桌面动作已跳过`;
+            }
+          }
         }
         if (hadDesktopTool) {
           await waitAbortable(job, hadLaunch ? 1100 : 520);
@@ -1934,7 +1940,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
             : await captureAutomationObservation(executor, batchState.obs);
         }
       } finally {
-        if (needsDesktopTools) setAutomationOverlayHidden(false);
+        if (needsDesktopTools) setAutomationOverlayPassThrough(false);
       }
       if (!isJobCurrent(job)) return;
 

@@ -27,6 +27,7 @@ public static class NaviInput {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT pt);
   [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
   [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -50,6 +51,9 @@ public static class NaviInput {
 
   [StructLayout(LayoutKind.Sequential)]
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct POINT { public int X; public int Y; }
 
   [StructLayout(LayoutKind.Sequential)]
   public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -170,9 +174,61 @@ public static class NaviInput {
     return hwnd != 0 && IsWindow(new IntPtr(hwnd));
   }
 
+  // 从当前光标位置平滑移动到目标：先快后慢的缓出曲线，最后一步精确定位，减少瞬移带来的失准和顿挫。
+  static bool MoveCursorSmooth(int x, int y, int durationMs) {
+    POINT cur;
+    if (!GetCursorPos(out cur)) return SetCursorPos(x, y);
+    int dx = x - cur.X;
+    int dy = y - cur.Y;
+    double dist = Math.Sqrt((double)dx * dx + (double)dy * dy);
+    if (dist < 2.0) return SetCursorPos(x, y);
+    int dur = durationMs;
+    if (dur <= 0) dur = (int)Math.Round(90.0 + Math.Min(dist, 1600.0) * 0.09);
+    if (dur < 70) dur = 70;
+    if (dur > 300) dur = 300;
+    int steps = (int)Math.Round(dur / 14.0);
+    if (steps < 6) steps = 6;
+    if (steps > 20) steps = 20;
+    Stopwatch sw = Stopwatch.StartNew();
+    for (int i = 1; i <= steps; i++) {
+      double t = (double)i / steps;
+      double remain = 1.0 - t;
+      double ease = 1.0 - remain * remain * remain;
+      int nx = cur.X + (int)Math.Round(dx * ease);
+      int ny = cur.Y + (int)Math.Round(dy * ease);
+      SetCursorPos(nx, ny);
+      if (i < steps) {
+        int targetMs = (int)Math.Round(dur * t);
+        int wait = targetMs - (int)sw.ElapsedMilliseconds;
+        if (wait > 0) Thread.Sleep(wait);
+      }
+    }
+    return SetCursorPos(x, y);
+  }
+
+  static void MoveAcross(int x1, int y1, int x2, int y2, int durationMs) {
+    int steps = (int)Math.Round(durationMs / 14.0);
+    if (steps < 10) steps = 10;
+    if (steps > 90) steps = 90;
+    Stopwatch sw = Stopwatch.StartNew();
+    for (int i = 1; i <= steps; i++) {
+      double t = (double)i / steps;
+      double ease = t * t * (3.0 - 2.0 * t);
+      int x = x1 + (int)Math.Round((x2 - x1) * ease);
+      int y = y1 + (int)Math.Round((y2 - y1) * ease);
+      SetCursorPos(x, y);
+      if (i < steps) {
+        int targetMs = (int)Math.Round(durationMs * t);
+        int wait = targetMs - (int)sw.ElapsedMilliseconds;
+        if (wait > 0) Thread.Sleep(wait);
+      }
+    }
+    SetCursorPos(x2, y2);
+  }
+
   public static string Click(int x, int y, string button, int clicks) {
-    if (!SetCursorPos(x, y)) return "set_cursor_failed";
-    Thread.Sleep(45);
+    if (!MoveCursorSmooth(x, y, 0)) return "set_cursor_failed";
+    Thread.Sleep(50);
     uint down = 0x0002, up = 0x0004;
     if (button == "right") { down = 0x0008; up = 0x0010; }
     else if (button == "middle") { down = 0x0020; up = 0x0040; }
@@ -180,42 +236,34 @@ public static class NaviInput {
     if (clicks > 3) clicks = 3;
     for (int i = 0; i < clicks; i++) {
       mouse_event(down, 0, 0, 0, UIntPtr.Zero);
-      Thread.Sleep(25);
+      Thread.Sleep(28);
       mouse_event(up, 0, 0, 0, UIntPtr.Zero);
-      if (i + 1 < clicks) Thread.Sleep(70);
+      if (i + 1 < clicks) Thread.Sleep(75);
     }
     return "";
   }
 
   public static string Move(int x, int y) {
-    return SetCursorPos(x, y) ? "" : "set_cursor_failed";
+    return MoveCursorSmooth(x, y, 0) ? "" : "set_cursor_failed";
   }
 
   public static string Drag(int x1, int y1, int x2, int y2, int durationMs) {
-    if (!SetCursorPos(x1, y1)) return "set_cursor_failed";
-    Thread.Sleep(60);
+    if (!MoveCursorSmooth(x1, y1, 0)) return "set_cursor_failed";
+    Thread.Sleep(55);
     mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-    Thread.Sleep(90);
+    Thread.Sleep(75);
     if (durationMs < 150) durationMs = 150;
     if (durationMs > 3000) durationMs = 3000;
-    int steps = durationMs / 15;
-    if (steps < 8) steps = 8;
-    if (steps > 90) steps = 90;
-    for (int i = 1; i <= steps; i++) {
-      double t = (double)i / steps;
-      int x = x1 + (int)Math.Round((x2 - x1) * t);
-      int y = y1 + (int)Math.Round((y2 - y1) * t);
-      SetCursorPos(x, y);
-      Thread.Sleep(Math.Max(5, durationMs / steps));
-    }
-    Thread.Sleep(100);
+    MoveAcross(x1, y1, x2, y2, durationMs);
+    Thread.Sleep(85);
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    Thread.Sleep(30);
     return "";
   }
 
   public static string Scroll(int x, int y, int delta) {
-    if (!SetCursorPos(x, y)) return "set_cursor_failed";
-    Thread.Sleep(35);
+    if (!MoveCursorSmooth(x, y, 0)) return "set_cursor_failed";
+    Thread.Sleep(30);
     int remaining = delta;
     int guard = 0;
     while (remaining != 0 && guard < 60) {

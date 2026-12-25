@@ -82,6 +82,58 @@ function normalizeKeyCombo(keys) {
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
+function parsePointerLocation(stdout) {
+  const xm = /^X=(-?\d+)$/m.exec(String(stdout || ''));
+  const ym = /^Y=(-?\d+)$/m.exec(String(stdout || ''));
+  if (!xm || !ym) return null;
+  return { x: Number(xm[1]), y: Number(ym[1]) };
+}
+
+async function getPointerPosition() {
+  const res = await screen.runCmd('xdotool', ['getmouselocation', '--shell'], { timeoutMs: 1200 });
+  if (!res.ok) return null;
+  return parsePointerLocation(res.stdout);
+}
+
+function smoothMoveArgs(from, to, { durationMs = 0, easing = 'out' } = {}) {
+  if (!from || !Number.isFinite(from.x) || !Number.isFinite(from.y)) {
+    return ['mousemove', '--sync', String(to.x), String(to.y)];
+  }
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 2) return ['mousemove', '--sync', String(to.x), String(to.y)];
+  const dur = durationMs || Math.max(80, Math.min(280, 80 + dist * 0.1));
+  const steps = Math.max(5, Math.min(16, Math.round(dur / 16)));
+  const sleepSec = Math.max(0.004, dur / steps / 1000);
+  const ease = easing === 'inout'
+    ? (t) => t * t * (3 - 2 * t)
+    : (t) => 1 - Math.pow(1 - t, 3);
+  const tokens = [];
+  let lastX = from.x;
+  let lastY = from.y;
+  for (let i = 1; i <= steps; i += 1) {
+    const p = ease(i / steps);
+    const nx = Math.round(from.x + dx * p);
+    const ny = Math.round(from.y + dy * p);
+    if (nx === lastX && ny === lastY) continue;
+    tokens.push('mousemove', String(nx), String(ny));
+    if (i < steps) tokens.push('sleep', sleepSec.toFixed(3));
+    lastX = nx;
+    lastY = ny;
+  }
+  tokens.push('mousemove', '--sync', String(to.x), String(to.y));
+  return tokens;
+}
+
+async function movePointerSmooth(from, to) {
+  const args = smoothMoveArgs(from, to);
+  const res = await screen.runCmd('xdotool', args, { timeoutMs: 3000 });
+  if (res.ok) return res;
+  // 某些 xdotool 版本不接受链式平滑参数时退回单次移动，保持旧行为可用。
+  return screen.runCmd('xdotool', ['mousemove', '--sync', String(to.x), String(to.y)], { timeoutMs: 2000 });
+}
+
 function isExecutableFile(p) {
   try {
     const st = fs.statSync(p);
@@ -378,8 +430,10 @@ class LinuxAutomationExecutor {
     if (!pt) return { ok: false, error: '点击坐标无效：x / y 必须是数字。' };
     const button = Object.prototype.hasOwnProperty.call(BUTTON_MAP, args.button) ? BUTTON_MAP[args.button] : 1;
     const clicks = Math.min(3, Math.max(1, Math.round(Number(args.clicks) || 1)));
-    const mv = await screen.runCmd('xdotool', ['mousemove', '--sync', String(pt.x), String(pt.y)], { timeoutMs: 2000 });
+    const from = await getPointerPosition();
+    const mv = await movePointerSmooth(from, pt);
     if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
+    await sleep(30);
     const ck = await screen.runCmd('xdotool', ['click', '--repeat', String(clicks), '--delay', '120', String(button)], { timeoutMs: 3000 });
     if (!ck.ok) return { ok: false, error: `点击失败：${ck.error || ck.stderr}` };
     return { ok: true, action: 'click' };
@@ -390,7 +444,8 @@ class LinuxAutomationExecutor {
     if (args.element_id) return { ok: false, error: this._staleElementError(args.element_id) };
     const pt = this._pointToNative(args);
     if (!pt) return { ok: false, error: '移动坐标无效：x / y 必须是数字。' };
-    const mv = await screen.runCmd('xdotool', ['mousemove', '--sync', String(pt.x), String(pt.y)], { timeoutMs: 2000 });
+    const from = await getPointerPosition();
+    const mv = await movePointerSmooth(from, pt);
     if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
     return { ok: true, action: 'move' };
   }
@@ -402,7 +457,10 @@ class LinuxAutomationExecutor {
     if (!pt) return { ok: false, error: '滚动坐标无效：x / y 必须是数字。' };
     const amount = Math.min(12, Math.max(1, Math.round(Number(args.amount) || 3)));
     const button = args.direction === 'up' ? 4 : 5;
-    await screen.runCmd('xdotool', ['mousemove', '--sync', String(pt.x), String(pt.y)], { timeoutMs: 2000 });
+    const from = await getPointerPosition();
+    const mv = await movePointerSmooth(from, pt);
+    if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
+    await sleep(30);
     const ck = await screen.runCmd('xdotool', ['click', '--repeat', String(amount), '--delay', '60', String(button)], { timeoutMs: 3000 });
     if (!ck.ok) return { ok: false, error: `滚动失败：${ck.error || ck.stderr}` };
     return { ok: true, action: 'scroll' };
@@ -413,14 +471,27 @@ class LinuxAutomationExecutor {
     const from = screen.dipPointToNative(args.from_x, args.from_y, this._displays());
     const to = screen.dipPointToNative(args.to_x, args.to_y, this._displays());
     if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) return { ok: false, error: '拖拽坐标无效。' };
-    const res = await screen.runCmd('xdotool', [
-      'mousemove', '--sync', String(from.x), String(from.y),
+    const pointer = await getPointerPosition();
+    const argsArr = [
+      ...smoothMoveArgs(pointer, from, { durationMs: 140, easing: 'inout' }),
+      'sleep', '0.06',
       'mousedown', '1',
-      'sleep', '0.08',
-      'mousemove', '--sync', String(to.x), String(to.y),
-      'sleep', '0.08',
+      'sleep', '0.07',
+      ...smoothMoveArgs(from, to, { durationMs: 420, easing: 'inout' }),
+      'sleep', '0.09',
       'mouseup', '1',
-    ], { timeoutMs: 4000 });
+    ];
+    let res = await screen.runCmd('xdotool', argsArr, { timeoutMs: 5000 });
+    if (!res.ok) {
+      res = await screen.runCmd('xdotool', [
+        'mousemove', String(from.x), String(from.y),
+        'mousedown', '1',
+        'sleep', '0.08',
+        'mousemove', '--sync', String(to.x), String(to.y),
+        'sleep', '0.08',
+        'mouseup', '1',
+      ], { timeoutMs: 4000 });
+    }
     if (!res.ok) return { ok: false, error: `拖拽失败：${res.error || res.stderr}` };
     return { ok: true, action: 'drag' };
   }
@@ -543,4 +614,6 @@ module.exports = {
   findInPath,
   isUrl,
   BUTTON_MAP,
+  parsePointerLocation,
+  smoothMoveArgs,
 };

@@ -62,7 +62,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_observe',
-      description: '观察目标窗口并返回最新窗口截图与可交互控件列表（element_id、类型、名称、当前值、支持的操作）。任何桌面操作前先调用它；操作后客户端也会自动返回新的观察。默认观察当前目标窗口；若目标窗口打开了对话框会自动切换到对话框。需要重新观察或指定窗口时调用。',
+      description: '观察目标窗口并返回最新窗口截图与可交互控件列表（element_id、类型、名称、当前值、支持的操作）。任何桌面操作前先调用它；每批桌面操作结束后客户端也会自动返回新的观察。默认观察当前目标窗口；若目标窗口打开了对话框会自动切换到对话框。需要重新观察或指定窗口时调用。',
       parameters: {
         type: 'object',
         properties: {
@@ -106,7 +106,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_click',
-      description: '点击窗口上的控件或位置。正常窗口优先传 element_id 点击控件中心；禁止在有可交互控件时用坐标代替按钮/菜单/复选框/标签页的语义操作。只有最新观察的控件列表为空（自绘/游戏界面）或目标不在任何控件上时才传 x、y，坐标使用最新一次观察返回的截图（窗口截图或 desktop_screenshot 的全屏截图）上的像素坐标（左上角为 0,0），客户端会换算成实际屏幕坐标。',
+      description: '点击窗口上的控件或位置。正常窗口优先传 element_id 点击控件中心；禁止在有可交互控件时用坐标代替按钮/菜单/复选框/标签页的语义操作。只有最新观察的控件列表为空（自绘/游戏界面）或目标不在任何控件上时才传 x、y，坐标使用最新一次观察返回的截图（窗口截图或 desktop_screenshot 的全屏截图）上的像素坐标（左上角为 0,0），客户端会换算成实际屏幕坐标并先平滑移动光标再点击。',
       parameters: {
         type: 'object',
         properties: {
@@ -124,7 +124,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_move',
-      description: '把鼠标移动到指定位置（用于触发悬停菜单或提示），坐标使用最新观察截图（窗口或全屏）坐标；也可传 element_id。',
+      description: '把鼠标平滑移动到指定位置（用于触发悬停菜单或提示），坐标使用最新观察截图（窗口或全屏）坐标；也可传 element_id。desktop_click / desktop_drag / desktop_scroll 会自动平滑移动光标，通常无需先调用本工具。',
       parameters: {
         type: 'object',
         properties: {

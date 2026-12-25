@@ -29,7 +29,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.3.0-win32-x64.zip` and extract it:
+Download `Navi-1.3.1-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -116,7 +116,9 @@ With "Allow computer control" enabled, you can simply say things like "Open Note
 
 - Observes per window: Windows UI Automation reads the control list and current values, together with a window screenshot.
 - Prefers semantic controls (buttons, input boxes, menus, etc.); falls back to screenshot-coordinate clicks only when no accessibility controls exist; supports click, type, key press, scroll, drag, switch window, and wait.
-- Re-observes automatically after every step; up to 24 steps / 60 tool calls per task, and you can stop at any time.
+- Up to 8 desktop actions from one model reply run in order as a batch, followed by one fresh observation. Observe, full screenshot, list windows, launch, and focus calls end the current batch; a failed action skips the remaining desktop actions in that batch.
+- The input/output overlay stays visible and click-through while Navi controls the computer. On Windows, move, click, drag, and scroll first glide the cursor smoothly to the target position.
+- Re-observes automatically after every batch; up to 24 steps / 60 tool calls per task, and you can stop at any time.
 - Before irreversible actions such as deleting, overwriting, submitting forms, or paying, the default prompt requires the model to confirm with you first.
 
 ### Files and Images
