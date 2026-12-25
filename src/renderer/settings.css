@@ -1099,3 +1099,23 @@ html[data-theme="cmd"] .theme-card.active { box-shadow: 2px 2px 0 #555555; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
 }
+
+/* ------------------------------- Android 适配 -----------------------------
+   由 navi-bridge.js 在 Android WebView 中设置 html[data-platform="android"] 后生效；桌面版不参与渲染。 */
+html[data-platform="android"],
+html[data-platform="android"] body {
+  height: 100%;
+  background: var(--dos-blue);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-platform="android"] .settings-stage {
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+}
+html[data-platform="android"] input,
+html[data-platform="android"] textarea,
+html[data-platform="android"] select {
+  font-size: 16px;
+}

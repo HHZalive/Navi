@@ -2,6 +2,8 @@
   'use strict';
 
   var api = window.desktopAPI;
+  // Android WebView 桥在页面加载前设置；桌面版为 false，以下 Android 分支均不生效。
+  var IS_ANDROID = Boolean(window.__NAVI_ANDROID__);
   var esc = window.escapeHtml;
   var THEME_IDS = { cmd: true, dos: true };
 
@@ -175,12 +177,12 @@
     if (d.isWeb && !d.p.baseUrl) els.input.placeholder = '网页额度反代服务未启动，请重启 Navi…';
     else if (!d.p.baseUrl) els.input.placeholder = '先到设置填写接口地址…';
     else if (!d.model) els.input.placeholder = '先到设置选择模型…';
-    else if (d.isWeb && !d.webLoggedIn) els.input.placeholder = '先到设置登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号…';
+    else if (d.isWeb && !d.webLoggedIn) els.input.placeholder = IS_ANDROID ? '网页账号 Android 暂不支持，请到设置改用 API 或本地模型…' : '先到设置登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号…';
     else if (d.needsKey && !d.hasKey) els.input.placeholder = '先到设置填入 API Key…';
     else if (d.permission.id === 'restricted' && !d.allowedDirectory) els.input.placeholder = '先到设置选择限制区域的文件夹…';
     else if (d.permission.id === 'restricted') els.input.placeholder = '发消息，仅限区域内的文件…';
     else if (d.permission.id === 'chat') els.input.placeholder = '发消息开始聊天…';
-    else els.input.placeholder = '发消息、拖图/文件或看页面…';
+    else els.input.placeholder = IS_ANDROID ? '发消息，点回形针添加图片/文件…' : '发消息、拖图/文件或看页面…';
     autoGrow();
   }
 
@@ -689,8 +691,8 @@
     renderPermissionOptions();
     var hints = [];
     if (d.needsKey && !d.hasKey) hints.push(d.item.shortName + ' 还没有保存 API Key，请先到设置里填写。');
-    if (d.isWeb && !d.webLoggedIn) hints.push('还没有登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号，请先到设置里登录。');
-    if (d.isWeb) hints.push('网页账号不调用工具、不操作电脑，可使用网页端自身能力');
+    if (d.isWeb && !d.webLoggedIn) hints.push(IS_ANDROID ? '网页账号额度在 Android 首版暂不支持，请到设置改用 API 或本地模型。' : '还没有登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号，请先到设置里登录。');
+    if (d.isWeb && !IS_ANDROID) hints.push('网页账号不调用工具、不操作电脑，可使用网页端自身能力');
     if (d.permission.id === 'restricted') {
       hints.push('限制区域：' + (d.allowedDirectory || '尚未选择文件夹，请点“设置”选择'));
     } else if (d.permission.id === 'chat') {
@@ -1066,7 +1068,8 @@
     });
 
     els.input.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' && !event.shiftKey) {
+      // Android 软键盘的回车用于换行，发送统一走发送按钮；桌面维持回车发送。
+      if (event.key === 'Enter' && !event.shiftKey && !IS_ANDROID) {
         if (event.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         if (state.runtime.running) {
@@ -1344,6 +1347,10 @@
     els.clearBtn = $('clearBtn');
     els.settingsBtn = $('settingsBtn');
     els.hideBtn = $('hideBtn');
+    if (IS_ANDROID) {
+      els.hideBtn.title = '收起 Navi（留在后台运行）';
+      els.dragHandle.title = 'Navi';
+    }
     els.sendBtn = $('sendBtn');
     els.quickModel = $('quickModel');
     els.quickModelCombo = $('quickModelCombo');

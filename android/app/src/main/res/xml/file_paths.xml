@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 用户通过系统文件选择器选中的文件副本（FileProvider 提供给 WebView 文件输入框读取）。 -->
+    <files-path name="picked" path="navi/attachments/picked/" />
+    <!-- 读屏截图缓存。 -->
+    <cache-path name="screen" path="navi-screen/" />
+</paths>

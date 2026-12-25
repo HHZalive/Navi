@@ -1163,3 +1163,44 @@ html[data-theme="cmd"] .brand-mark { border-color: var(--dos-white); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
 }
+
+/* ------------------------------- Android 适配 -----------------------------
+   由 navi-bridge.js 在 Android WebView 中设置 html[data-platform="android"] 后生效；
+   桌面版没有该属性，以下规则完全不参与渲染。原生层已按状态栏/输入法/手势条/刘海加内边距。 */
+html[data-platform="android"],
+html[data-platform="android"] body {
+  height: 100%;
+  background: var(--dos-blue);
+}
+html[data-platform="android"] body {
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-platform="android"] #stage {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 10px 10px;
+}
+html[data-platform="android"] #feed.has-items {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+html[data-platform="android"] .composer {
+  cursor: default;
+  -webkit-app-region: no-drag;
+  box-shadow: 1px 1px 0 var(--dos-black);
+}
+html[data-platform="android"] .composer:active { cursor: default; }
+html[data-platform="android"] .brand-grip { cursor: default; }
+html[data-platform="android"] input,
+html[data-platform="android"] textarea,
+html[data-platform="android"] select {
+  font-size: 16px;
+}
+html[data-platform="android"] .toast { max-width: calc(100% - 20px); }

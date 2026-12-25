@@ -21,6 +21,7 @@ Preview: [CMD Monochrome](docs/themes/cmd-main.png) · [DOS Blue](docs/themes/do
 - **GPT image generation**: with a ChatGPT web account you can ask it to generate images directly, and generated images appear in the Navi conversation automatically (same for Gemini web).
 - **Desktop automation**: with "Full access" permission and "Allow computer control" enabled, you can direct Navi to operate Notepad, browsers, installers, and other windows.
 - **Tray and global hotkeys**: when a tray is available, closing only hides to the tray and keeps running in the background (on Linux without a tray host, closing the window quits); `Ctrl + Alt + J` or `Ctrl + Alt + Space` shows / hides it at any time.
+- **Android app (new in 1.3.0)**: reuses the same UI in a WebView and supports API and local models, on-demand screen reading, attachments with local OCR, and experimental accessibility-based UI automation; web-account quota is not included in the first Android release.
 
 ## Download and Launch
 
@@ -28,7 +29,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.2.0-win32-x64.zip` and extract it:
+Download `Navi-1.3.0-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -38,7 +39,7 @@ Download `Navi-1.2.0-win32-x64.zip` and extract it:
 
 ### Linux
 
-Download `Navi-1.2.0-linux-x64.AppImage` or `Navi-1.2.0-linux-x64.deb` (x86_64, X11 / XWayland session):
+Download `Navi-1.3.0-linux-x64.AppImage` or `Navi-1.3.0-linux-x64.deb` (x86_64, X11 / XWayland session):
 
 - **AppImage**: `chmod +x Navi-1.2.0-linux-x64.AppImage && ./Navi-1.2.0-linux-x64.AppImage`. If FUSE 2 is not installed, run `APPIMAGE_EXTRACT_AND_RUN=1 ./Navi-1.2.0-linux-x64.AppImage` to extract and run directly.
 - **deb** (Debian / Ubuntu): `sudo apt install ./Navi-1.2.0-linux-x64.deb` (pulls in GTK 3, NSS and other Electron runtime libraries as needed); then open Navi from the application menu or run `navi` in a terminal.
@@ -63,6 +64,15 @@ The Linux build shares the UI, AI sources, permissions, and chat features with W
 | Native Wayland | Degraded support only: without XWayland the window is made resizable; screenshots, active-window reading, global hotkeys, tray, and automation may be unavailable | Use an X11 / Xorg session or XWayland at the login screen |
 
 The Linux capabilities above have been smoke-tested automatically on an Ubuntu 22.04 Xvfb virtual display; real GNOME / KDE desktops, multi-monitor mixed scaling, and native Wayland still need on-device verification.
+
+### Android (New in 1.3.0)
+
+Download `Navi-1.3.0-android.apk` (Android 8.0+, about 46 MB, with arm64-v8a / armeabi-v7a / x86_64 native libraries), copy it to the phone, and tap to install. On first install, allow your file manager or browser to "install unknown apps" in system settings. The APK is signed with a project self-signed certificate; future upgrades must use the same signing key.
+
+- **Included**: chat with API and local models; on-demand screen reading (system screen-capture consent every time, primary display only, with the uncaptured displays stated honestly); picking images/text files through the system file picker (copied into the app sandbox and checked against the three permission modes in the native layer); ML Kit local OCR (bundled Chinese, Japanese, and Latin models); experimental accessibility UI automation (observe elements, click, fill with read-back verification, scroll, launch apps, wait); `web_search`; background completion notifications; saving images to the gallery; CMD / DOS themes.
+- **Not included**: web-account quota (see [docs/ANDROID_WEB_QUOTA_FEASIBILITY.md](docs/ANDROID_WEB_QUOTA_FEASIBILITY.md)), always-on-top, launch at startup, global hotkeys, tray, `navi_send_image`, and the desktop-only `desktop_screenshot` / `desktop_key` / `desktop_drag` / `desktop_move` / `desktop_focus` tools. Accessibility UI automation is experimental and distributed only through GitHub Releases sideloading, not through app stores.
+- **Permission modes on Android**: Full access = read attachments picked in the system picker, on-demand screen reading, accessibility UI automation; Restricted = only files picked from the folder authorized in settings, no screen reading or UI automation; Chat only = text-only chat, no attachments, screen reading, or UI automation.
+- **Requirements**: allow each screen capture in the system dialog; enable Navi under "System settings → Accessibility" for UI automation (the settings page has an "Open system accessibility settings" button); Android 13+ needs notification permission for background completion alerts. Web-account login is disabled on Android; use API or local models instead.
 
 ## AI Sources
 
@@ -119,7 +129,7 @@ With "Allow computer control" enabled, you can simply say things like "Open Note
 ## Settings and Data
 
 - **Settings page**: connection configuration for AI sources, model and conversation (thinking effort / permissions), system prompt, and desktop behavior (always on top, allow computer control, read the screen on every message, launch at startup).
-- **Data directory**: defaults to `%APPDATA%\Navi` on Windows and `~/.config/Navi` on Linux (follows `$XDG_CONFIG_HOME`), overridable with the `DESKTOP_ASSISTANT_DATA_DIR` environment variable; contains `config.json`, `conversation.json`, separate partitions for web accounts, and temporary screenshots/logs. On Linux, setting `NAVI_PORTABLE=1` uses a portable `data/` directory next to the executable when that directory is writable.
+- **Data directory**: defaults to `%APPDATA%\Navi` on Windows and `~/.config/Navi` on Linux (follows `$XDG_CONFIG_HOME`), overridable with the `DESKTOP_ASSISTANT_DATA_DIR` environment variable; contains `config.json`, `conversation.json`, separate partitions for web accounts, and temporary screenshots/logs. On Linux, setting `NAVI_PORTABLE=1` uses a portable `data/` directory next to the executable when that directory is writable. On Android, data lives in the app-private `files/navi/` directory (config, conversation, attachment sandbox); API keys are encrypted with Android Keystore and removed when the app is uninstalled.
 - **Quit completely**: right-click the tray icon and choose "Quit Navi", or open the settings page and click "Quit Navi" at the bottom; without a tray, closing the window quits directly.
 - **Uninstall**: on Windows, `Uninstall.exe` first terminates the process, then removes startup entries, shortcuts, `%APPDATA%\Navi`, `%LOCALAPPDATA%\Navi`, and temporary directories; deleting only the extracted folder will not remove these data. On Linux, remove the deb with `sudo apt remove navi` or simply delete the AppImage; neither removes `~/.config/Navi` or `~/.config/autostart/navi.desktop`, which must be cleaned up manually if desired.
 
@@ -129,6 +139,7 @@ Requirements:
 
 - **Windows**: Windows 10/11, Node.js 22+, npm.
 - **Linux**: x86_64, Ubuntu 22.04+ or a similar distribution, Node.js 22+, npm. Packaging needs `dpkg-dev` (`dpkg-shlibdeps`, `dpkg-deb`); the smoke test needs X11 or `xvfb`, a window manager (such as `openbox`), `xdotool`, `xclip`, `x11-utils`, ImageMagick, and Tesseract (`tesseract-ocr`, `tesseract-ocr-chi-sim`, `tesseract-ocr-jpn`).
+- **Android**: JDK 17, Android SDK Platform 35 and Build-Tools 35.0.0 (installable through Android Studio or command-line tools); the repository includes Gradle Wrapper 8.11.1. Node.js is not required to build the APK, but after changing UI or catalog source files, regenerate `catalog.json` with the Node script (or let Gradle's `syncRendererAssets` copy `src/renderer`).
 
 ```powershell
 # Windows
@@ -153,11 +164,21 @@ npm run test:linux:e2e  # Linux desktop smoke test (needs X11 or Xvfb)
 npm run pack:linux      # Build AppImage and deb into release/
 ```
 
+```bash
+# Android (run inside android/)
+node ../scripts/gen-android-assets.js   # Regenerate assets/generated/catalog.json from src/lib and prompts (--check only verifies)
+./gradlew :app:testDebugUnitTest        # JVM unit tests (config store, request building, tool declarations, attachment permissions, screen intent)
+./gradlew :app:assembleDebug            # Builds android/app/build/outputs/apk/debug/app-debug.apk
+# Signed release: export the variables below first; never commit the keystore or passwords
+NAVI_KEYSTORE_PATH=/path/navi-release.jks NAVI_KEYSTORE_PASSWORD=... NAVI_KEY_ALIAS=navi ./gradlew :app:assembleRelease
+```
+
 - The packaging script cleans and verifies the output to ensure it contains no `config.json`, `conversation.json`, logs, or API keys, and checks that the project `LICENSE`, `THIRD_PARTY_NOTICES.md`, and the Electron and Chromium license files are all present.
+- On Android, the `syncRendererAssets` task copies `src/renderer` into the APK's `assets/web/` at build time; `scripts/gen-android-assets.js` generates providers, local engines, thinking options, permission options, prompts, and the `web_search` tool definition from `src/lib/catalog.js`, `web-catalog.js`, and `web-search.js`, and `npm test` verifies the generated file is in sync. CI is defined in `.github/workflows/android.yml`.
 - Headless Linux smoke test: `xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:linux:e2e`; run a window manager (such as `openbox`) alongside it, otherwise active-window detection may come back empty. CI is defined in `.github/workflows/linux.yml`.
 - `pack:linux` downloads `appimagetool` into `~/.cache/navi-pack/` (override with `NAVI_PACK_CACHE`, `NAVI_APPIMAGETOOL`) and supports `--deb-only` / `--appimage-only`; the deb `Depends` field is generated from the Electron binary's actual dependencies by `dpkg-shlibdeps`.
 - Before running `npm run test:e2e`, quit the running Navi from the tray to avoid conflicts over global hotkeys and the named pipe; test data is written to `.tmp-test-data/`.
-- Project layout: `src/main.js` main process, `src/platform/` platform layer (`windows/`, `linux/`), `src/renderer/` UI, `src/lib/` protocol/attachment/screen-reading/automation modules, `scripts/` packaging and install scripts, `tests/` tests. For more module details, read the Chinese comments in the source.
+- Project layout: `src/main.js` main process, `src/platform/` platform layer (`windows/`, `linux/`), `src/renderer/` UI, `src/lib/` protocol/attachment/screen-reading/automation modules, `android/` Android native host (Kotlin + Gradle), `scripts/` packaging, install, and asset-generation scripts, `tests/` tests. For more module details, read the Chinese comments in the source.
 
 ## Known Limitations
 
@@ -171,9 +192,12 @@ npm run pack:linux      # Build AppImage and deb into release/
 - The Linux tray depends on the desktop's StatusNotifierWatcher support (e.g. KDE; GNOME does not show tray icons by default); without a tray, the close button quits directly.
 - Linux desktop automation does not integrate an AT-SPI semantic tree in this release and works with window-screenshot coordinates and the keyboard; on-screen text relies on model vision or system Tesseract (extra language packs such as `jpn` must be installed).
 - Linux multi-monitor mixed scaling (different DPI per display) and real GNOME / KDE desktops have not yet been verified on hardware.
+- The first Android release has not been verified on a real device or emulator (screen-capture consent dialog, accessibility node actions, ML Kit recognition, file picker, IME and system-bar insets were checked only by compilation, static checks, and JVM unit tests); screen reading captures only the primary display, and uncaptured displays are stated in the context.
+- The first Android release has no web-account quota and does not support always-on-top, launch at startup, global hotkeys, or tray; accessibility UI automation depends on the system accessibility service and is experimental, sideloaded via GitHub Releases only.
+- The Android APK embeds ML Kit Text Recognition v2 (proprietary closed-source SDK with bundled Chinese/Japanese/Latin models), which is not covered by the project's MIT license; see `THIRD_PARTY_NOTICES.md` and `assets/licenses/` inside the APK.
 
 ## License and Credits
 
 - The project's own code is under the [MIT License](LICENSE).
-- Uses the open-source **Electron 45.8.2** as the Windows and Linux runtime, and the Linux AppImage embeds the AppImage runtime (type2-runtime, MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components and license texts. Navi is not affiliated with, partnered with, or endorsed by Electron, Chromium, or Node.js.
+- Uses the open-source **Electron 45.8.2** as the Windows and Linux runtime, and the Linux AppImage embeds the AppImage runtime (type2-runtime, MIT); the Android build uses AndroidX, Kotlin, kotlinx-coroutines, and OkHttp (Apache-2.0) plus the proprietary Google ML Kit Text Recognition v2 (local OCR only, subject to Google APIs Terms of Service). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components and license texts; the Android notices and license texts are also bundled inside the APK under `assets/licenses/`. Navi is not affiliated with, partnered with, or endorsed by Electron, Chromium, Node.js, or Google.
 - For contributing, see [CONTRIBUTING.md](CONTRIBUTING.md); for security issues, report privately as described in [SECURITY.md](SECURITY.md). Feedback is also welcome via [Issues](https://github.com/HHZalive/Navi/issues).

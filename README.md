@@ -20,6 +20,7 @@
 - **GPT 生图**：使用 ChatGPT 网页账号时可以直接让它生图，生成的图片会自动显示在 Navi 对话中（Gemini 网页同理）。
 - **桌面自动化**：在“完全开放”权限下打开“允许操作电脑”，可以指挥 Navi 操作记事本、浏览器、安装程序等窗口。
 - **托盘与全局快捷键**：有托盘时关闭只隐藏到托盘，后台继续运行（Linux 没有托盘宿主时关闭窗口直接退出）；`Ctrl + Alt + J` 或 `Ctrl + Alt + Space` 可随时呼出 / 收起。
+- **Android 手机版（1.3.0 新增）**：WebView 复用同一套界面，支持 API 与本地模型、按需读屏、附件与本地 OCR、实验版无障碍界面操作；Android 首版不含网页账号额度。
 
 ## 下载与启动
 
@@ -27,7 +28,7 @@
 
 ### Windows
 
-下载 `Navi-1.2.0-win32-x64.zip` 并解压：
+下载 `Navi-1.3.0-win32-x64.zip` 并解压：
 
 1. 双击根目录的 `Navi.exe` 启动（会自动转交给 `%LOCALAPPDATA%\Navi\` 下的安装副本）。
 2. 首次使用点窗口右侧的齿轮打开设置，选择 AI 来源并填写配置，点“测试连接”后“保存并应用”。
@@ -37,7 +38,7 @@
 
 ### Linux
 
-下载 `Navi-1.2.0-linux-x64.AppImage` 或 `Navi-1.2.0-linux-x64.deb`（x86_64，X11 / XWayland 会话）：
+下载 `Navi-1.3.0-linux-x64.AppImage` 或 `Navi-1.3.0-linux-x64.deb`（x86_64，X11 / XWayland 会话）：
 
 - **AppImage**：`chmod +x Navi-1.2.0-linux-x64.AppImage && ./Navi-1.2.0-linux-x64.AppImage`。系统没有安装 FUSE 2 时可用 `APPIMAGE_EXTRACT_AND_RUN=1 ./Navi-1.2.0-linux-x64.AppImage` 直接解包运行。
 - **deb**（Debian / Ubuntu）：`sudo apt install ./Navi-1.2.0-linux-x64.deb`，会按需安装 GTK 3、NSS 等 Electron 运行库；之后在应用菜单里打开 Navi，或在终端运行 `navi`。
@@ -62,6 +63,15 @@ Linux 版与 Windows 版共用界面、AI 来源、权限与对话功能，系�
 | 原生 Wayland | 仅降级支持：没有 XWayland 时窗口允许缩放；截图、活动窗口读取、全局快捷键、托盘与自动化可能不可用 | 建议在登录界面选择 X11 / Xorg 会话或 XWayland 运行 |
 
 以上 Linux 能力已在 Ubuntu 22.04 的 Xvfb 虚拟显示上做过自动化烟测；真实 GNOME / KDE 桌面、多显示器混合缩放与原生 Wayland 环境仍待实机验收。
+
+### Android（1.3.0 新增）
+
+下载 `Navi-1.3.0-android.apk`（Android 8.0 及以上，约 46 MB，包含 arm64-v8a / armeabi-v7a / x86_64 原生库）并传输到手机点击安装；首次安装需在系统设置中允许当前文件管理器或浏览器“安装未知应用”。APK 使用项目自签名证书签名，后续升级需使用同一签名。
+
+- **支持的能力**：API 与本地模型对话；按需读屏（每次弹系统录屏授权，只捕获主屏，并如实说明设备其余屏幕未捕获）；系统文件选择器选取图片/文本文件（原生层复制到应用沙盒并强制三档权限）；ML Kit 本地 OCR（中文、日文、拉丁随包模型）；实验版无障碍界面操作（观察元素、点击、填写并读回校验、滚动、启动应用、等待）；`web_search` 联网查询；后台完成通知；保存图片到相册；CMD 黑白 / DOS 蓝主题切换。
+- **不包含**：网页账号额度（评估见 [docs/ANDROID_WEB_QUOTA_FEASIBILITY.md](docs/ANDROID_WEB_QUOTA_FEASIBILITY.md)）、窗口置顶、开机自启动、全局快捷键、托盘、`navi_send_image` 以及桌面版的 `desktop_screenshot` / `desktop_key` / `desktop_drag` / `desktop_move` / `desktop_focus` 工具。无障碍界面操作属于实验版，只通过 GitHub Releases 侧载，不上架应用商店。
+- **权限三档在 Android 上的含义**：完全开放 = 读取系统选择器选中的附件、按需读屏、允许无障碍操作界面；限制区域 = 只能读取从设置中授权文件夹里选中的文件，不读屏、不操作界面；仅限聊天 = 仅文字对话，禁止附件、读屏与界面操作。
+- **使用前提**：读屏每次都要在系统弹窗中允许；无障碍操作需到“系统设置 → 无障碍 → Navi”手动开启（设置页有“打开系统无障碍设置”按钮）；Android 13 及以上后台完成提醒需要通知权限；网页账号登录入口在 Android 上禁用，请改用 API 或本地模型。
 
 ## AI 来源
 
@@ -118,7 +128,7 @@ Linux 版与 Windows 版共用界面、AI 来源、权限与对话功能，系�
 ## 设置与数据
 
 - **设置页**：AI 来源的连接配置、模型与对话（思考强度 / 权限）、系统提示词、桌面行为（始终置顶、允许操作电脑、每条消息自动读取屏幕、开机自启动）。
-- **数据目录**：Windows 默认 `%APPDATA%\Navi`，Linux 默认 `~/.config/Navi`（遵循 `$XDG_CONFIG_HOME`），均可用环境变量 `DESKTOP_ASSISTANT_DATA_DIR` 覆盖；包含 `config.json`、`conversation.json`、网页账号独立分区和临时截图/日志。Linux 发布包设置 `NAVI_PORTABLE=1` 且可执行文件旁的 `data/` 可写时，使用该便携目录。
+- **数据目录**：Windows 默认 `%APPDATA%\Navi`，Linux 默认 `~/.config/Navi`（遵循 `$XDG_CONFIG_HOME`），均可用环境变量 `DESKTOP_ASSISTANT_DATA_DIR` 覆盖；包含 `config.json`、`conversation.json`、网页账号独立分区和临时截图/日志。Linux 发布包设置 `NAVI_PORTABLE=1` 且可执行文件旁的 `data/` 可写时，使用该便携目录。Android 数据保存在应用私有目录 `files/navi/`（配置、对话、附件沙盒），API Key 用 Android Keystore 加密，卸载应用即清除。
 - **彻底退出**：右键托盘图标选“退出 Navi”，或打开设置页点底部“退出 Navi”；没有托盘时直接关闭窗口即退出。
 - **卸载**：Windows 的 `Uninstall.exe` 会先结束进程，再清理自启项、快捷方式、`%APPDATA%\Navi`、`%LOCALAPPDATA%\Navi` 及临时目录，只删除解压文件夹不会清除这些数据。Linux 的 deb 用 `sudo apt remove navi`，AppImage 直接删除文件即可；这两种方式不会删除 `~/.config/Navi` 与 `~/.config/autostart/navi.desktop`，需要时手动清理。
 
@@ -128,6 +138,7 @@ Linux 版与 Windows 版共用界面、AI 来源、权限与对话功能，系�
 
 - **Windows**：Windows 10/11、Node.js 22+、npm。
 - **Linux**：x86_64，Ubuntu 22.04+ 或同类发行版、Node.js 22+、npm。打包需要 `dpkg-dev`（`dpkg-shlibdeps`、`dpkg-deb`）；烟测需要 X11 或 `xvfb`、窗口管理器（如 `openbox`）、`xdotool`、`xclip`、`x11-utils`、ImageMagick 与 Tesseract（`tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-jpn`）。
+- **Android**：JDK 17、Android SDK Platform 35 与 Build-Tools 35.0.0（可用 Android Studio 或命令行工具安装）；仓库自带 Gradle Wrapper 8.11.1。无需 Node.js 即可构建 APK，但修改界面或目录源码后需运行 Node 脚本重新生成 `catalog.json`（或直接执行 Gradle，`syncRendererAssets` 会同步 `src/renderer`）。
 
 ```powershell
 # Windows
@@ -152,11 +163,21 @@ npm run test:linux:e2e  # Linux 桌面烟测（需 X11 或 Xvfb）
 npm run pack:linux      # 生成 AppImage 与 deb 到 release/
 ```
 
+```bash
+# Android（在 android/ 目录）
+node ../scripts/gen-android-assets.js   # 从 src/lib 目录与提示词重新生成 assets/generated/catalog.json（--check 只校验）
+./gradlew :app:testDebugUnitTest        # JVM 单元测试（配置存储、请求构造、工具声明、附件权限、读屏意图等）
+./gradlew :app:assembleDebug            # 生成 android/app/build/outputs/apk/debug/app-debug.apk
+# 签名 Release：设置环境变量后执行，keystore 与密码不入库
+NAVI_KEYSTORE_PATH=/path/navi-release.jks NAVI_KEYSTORE_PASSWORD=... NAVI_KEY_ALIAS=navi ./gradlew :app:assembleRelease
+```
+
 - 打包脚本会清理并校验产物，确保不含 `config.json`、`conversation.json`、日志或 API Key，并检查项目 `LICENSE`、`THIRD_PARTY_NOTICES.md`、Electron 许可与 Chromium 许可文件齐全。
+- Android 的 `syncRendererAssets` 任务在构建时把 `src/renderer` 复制进 APK 的 `assets/web/`；`scripts/gen-android-assets.js` 从 `src/lib/catalog.js`、`web-catalog.js`、`web-search.js` 生成提供方、本地渠道、思考强度、权限选项、提示词与 `web_search` 工具定义，`npm test` 会校验生成物是否与源码同步。CI 配置见 `.github/workflows/android.yml`。
 - Linux 烟测无图形会话时：`xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:linux:e2e`；建议同时运行窗口管理器（如 `openbox`），否则活动窗口读取可能为空。CI 配置见 `.github/workflows/linux.yml`。
 - `pack:linux` 会下载 `appimagetool` 到 `~/.cache/navi-pack/`（可用 `NAVI_PACK_CACHE`、`NAVI_APPIMAGETOOL` 覆盖），支持 `--deb-only`、`--appimage-only`；deb 的 `Depends` 由 `dpkg-shlibdeps` 按 Electron 二进制实际依赖生成。
 - 运行 `npm run test:e2e` 前建议先从托盘退出正在运行的 Navi，避免全局快捷键和命名管道被占用；测试数据写在 `.tmp-test-data/`。
-- 项目结构：`src/main.js` 主进程、`src/platform/` 平台层（`windows/`、`linux/`）、`src/renderer/` 界面、`src/lib/` 协议/附件/读屏/自动化模块、`scripts/` 打包与安装脚本、`tests/` 测试。更细的模块说明可直接阅读源码中的中文注释。
+- 项目结构：`src/main.js` 主进程、`src/platform/` 平台层（`windows/`、`linux/`）、`src/renderer/` 界面、`src/lib/` 协议/附件/读屏/自动化模块、`android/` Android 原生宿主（Kotlin + Gradle）、`scripts/` 打包、安装与资源生成脚本、`tests/` 测试。更细的模块说明可直接阅读源码中的中文注释。
 
 ## 已知限制
 
@@ -170,9 +191,12 @@ npm run pack:linux      # 生成 AppImage 与 deb 到 release/
 - Linux 托盘依赖桌面环境的 StatusNotifierWatcher 支持（如 KDE；GNOME 默认不显示托盘图标），没有托盘时关闭按钮直接退出。
 - Linux 桌面自动化首版不接入 AT-SPI 语义树，按窗口截图坐标与键盘操作；画面文字依赖模型读图或系统 Tesseract（需另装 `jpn` 等语言包）。
 - Linux 多显示器混合缩放（各屏 DPI 不同）与真实 GNOME / KDE 桌面环境尚未实机验收。
+- Android 首版未在真机/模拟器上验证（录屏授权弹窗、无障碍节点操作、ML Kit 识别、文件选择、输入法与系统栏适配仅通过编译、静态检查与 JVM 单测）；读屏只捕获主屏，多屏设备其余屏幕未捕获范围会在上下文里如实说明。
+- Android 首版不含网页账号额度，也不支持窗口置顶、开机自启动、全局快捷键与托盘；无障碍界面操作依赖系统无障碍服务，属于实验能力，仅通过 GitHub Releases 侧载。
+- Android APK 内嵌 ML Kit Text Recognition v2（闭源专有 SDK，随包中文/日文/拉丁模型），不适用项目 MIT 许可；详见 `THIRD_PARTY_NOTICES.md` 与 APK 内 `assets/licenses/`。
 
 ## 开源与致谢
 
 - 本项目自有代码采用 [MIT License](LICENSE)。
-- 使用开源应用 **Electron 45.8.2** 作为 Windows 与 Linux 运行时，Linux AppImage 内嵌 AppImage runtime（type2-runtime，MIT）；第三方组件与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Navi 与 Electron、Chromium、Node.js 项目不存在隶属、合作或背书关系。
+- 使用开源应用 **Electron 45.8.2** 作为 Windows 与 Linux 运行时，Linux AppImage 内嵌 AppImage runtime（type2-runtime，MIT）；Android 版使用 AndroidX、Kotlin、kotlinx-coroutines、OkHttp（Apache-2.0）与闭源专有的 Google ML Kit Text Recognition v2（仅本地 OCR，受 Google APIs 条款约束）。第三方组件与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：Android 组件与许可全文同时随 APK 打包在 `assets/licenses/`。Navi 与 Electron、Chromium、Node.js、Google 项目不存在隶属、合作或背书关系。
 - 参与贡献请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题请按 [SECURITY.md](SECURITY.md) 私下报告；也欢迎通过 [Issues](https://github.com/HHZalive/Navi/issues) 反馈问题。

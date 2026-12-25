@@ -195,19 +195,31 @@ function buildReleaseZip(version) {
   const zipName = `${APP_NAME}-${version}-win32-x64.zip`;
   const zipPath = path.join(RELEASE, zipName);
   const tmpZip = path.join(ROOT, '.tmp-release.zip');
+  const stageDir = path.join(ROOT, '.tmp-zip-stage');
   fs.rmSync(tmpZip, { force: true });
-  const ps = [
-    "$ErrorActionPreference = 'Stop'",
-    "Add-Type -AssemblyName System.IO.Compression.FileSystem",
-    "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:NAVI_ZIP_SRC, $env:NAVI_ZIP_DST, [System.IO.Compression.CompressionLevel]::Optimal, $false)",
-  ].join('; ');
-  const res = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-    stdio: 'inherit',
-    windowsHide: true,
-    env: { ...process.env, NAVI_ZIP_SRC: RELEASE, NAVI_ZIP_DST: tmpZip },
-  });
-  if (res.status !== 0 || !fs.existsSync(tmpZip)) {
-    throw new Error('生成发布压缩包失败（退出码 ' + res.status + '）');
+  fs.rmSync(stageDir, { recursive: true, force: true });
+  // release/ 同时存放 Linux、Android 产物，Windows 压缩包只收录 Windows 分发文件。
+  fs.mkdirSync(stageDir, { recursive: true });
+  try {
+    for (const rel of [`${APP_NAME}-win32-x64`, `${APP_NAME}.exe`, 'Uninstall.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+      const src = path.join(RELEASE, rel);
+      if (fs.existsSync(src)) fs.cpSync(src, path.join(stageDir, rel), { recursive: true });
+    }
+    const ps = [
+      "$ErrorActionPreference = 'Stop'",
+      "Add-Type -AssemblyName System.IO.Compression.FileSystem",
+      "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:NAVI_ZIP_SRC, $env:NAVI_ZIP_DST, [System.IO.Compression.CompressionLevel]::Optimal, $false)",
+    ].join('; ');
+    const res = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      stdio: 'inherit',
+      windowsHide: true,
+      env: { ...process.env, NAVI_ZIP_SRC: stageDir, NAVI_ZIP_DST: tmpZip },
+    });
+    if (res.status !== 0 || !fs.existsSync(tmpZip)) {
+      throw new Error('生成发布压缩包失败（退出码 ' + res.status + '）');
+    }
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true });
   }
   fs.renameSync(tmpZip, zipPath);
 
@@ -219,6 +231,8 @@ function buildReleaseZip(version) {
     "  $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\\\', '/' })",
     "  $bad = @($names | Where-Object { $_ -match '(^|/)(data|config\\.json|conversation\\.json)(/|$)' -or $_ -match '\\.log$' })",
     "  if ($bad.Count -gt 0) { throw ('Unexpected config/log files in zip: ' + ($bad -join ', ')) }",
+    "  $extra = @($names | Where-Object { $_ -notmatch '^Navi-win32-x64/' -and $_ -notin @('Navi.exe','Uninstall.exe','LICENSE','THIRD_PARTY_NOTICES.md') })",
+    "  if ($extra.Count -gt 0) { throw ('Unexpected non-Windows files in zip: ' + ($extra -join ', ')) }",
     "  if ($names -notcontains 'Uninstall.exe' -or $names -notcontains 'Navi.exe' -or $names -notcontains 'Navi-win32-x64/Navi.exe' -or $names -notcontains 'Navi-win32-x64/resources/app.asar') { throw ('Missing required files in zip: ' + ($names -join ', ')) }",
     "  $requiredLegal = @('LICENSE','THIRD_PARTY_NOTICES.md','Navi-win32-x64/LICENSE','Navi-win32-x64/LICENSES.chromium.html','Navi-win32-x64/resources/LICENSE','Navi-win32-x64/resources/THIRD_PARTY_NOTICES.md')",
     "  foreach ($legal in $requiredLegal) { if ($names -notcontains $legal) { throw ('Missing license/notice file in zip: ' + $legal) } }",
@@ -281,6 +295,7 @@ async function main() {
     appCopyright: 'Copyright © 2026',
     ignore: [
       /^\/release($|\/)/,
+      /^\/android($|\/)/,
       /^\/tests($|\/)/,
       /^\/scripts($|\/)/,
       /^\/docs($|\/)/,

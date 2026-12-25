@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 使用现有 assets/icon-256.png（Gradle 同步为 @drawable/ic_launcher_logo），不重画 logo。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="72dp"
+        android:height="72dp"
+        android:gravity="center"
+        android:drawable="@drawable/ic_launcher_logo" />
+</layer-list>

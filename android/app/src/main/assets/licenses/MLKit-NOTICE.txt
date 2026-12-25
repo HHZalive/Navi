@@ -1,0 +1,12 @@
+ML Kit Text Recognition v2 (bundled)
+====================================
+
+Navi Android 使用 Google LLC 的 ML Kit Text Recognition v2 随包模型
+（com.google.mlkit:text-recognition:16.0.1、text-recognition-chinese:16.0.1、
+text-recognition-japanese:16.0.1）在设备本地识别屏幕与图片中的文字。
+
+ML Kit 是闭源专有 SDK，不是开源软件，不适用本项目的 MIT License。
+其使用受 Google APIs Terms of Service (https://developers.google.com/terms)
+以及 ML Kit 相关条款 (https://developers.google.com/ml-kit/terms) 约束。
+APK 中内嵌了 ML Kit 的 OCR 原生库（libmlkit_google_ocr_pipeline.so）与
+中文、日文、拉丁文字识别模型，仅用于本地文字识别，不向 Google 上传图片。

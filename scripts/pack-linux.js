@@ -149,6 +149,7 @@ async function packApp() {
     appCopyright: 'Copyright © 2026',
     ignore: [
       /^\/release($|\/)/,
+      /^\/android($|\/)/,
       /^\/tests($|\/)/,
       /^\/scripts($|\/)/,
       /^\/docs($|\/)/,

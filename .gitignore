@@ -18,3 +18,15 @@ conversation.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Android（Gradle / 构建产物 / 本机配置与签名）
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+.gradle/
+*.jks
+*.keystore
+keystore.properties
+android-signing/

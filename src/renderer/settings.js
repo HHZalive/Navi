@@ -2,6 +2,8 @@
   'use strict';
 
   var api = window.desktopAPI;
+  // Android WebView 桥（navi-bridge.js）在页面加载前设置；桌面版为 false，下面所有分支均不生效。
+  var IS_ANDROID = Boolean(window.__NAVI_ANDROID__);
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
@@ -476,6 +478,91 @@
     els.webLoginBtn.disabled = Boolean(state.webLoginBusy);
     els.webLogoutBtn.hidden = !loggedIn;
     els.webLogoutBtn.disabled = Boolean(state.webLoginBusy);
+    if (IS_ANDROID) {
+      els.webStatusText.textContent = 'Android 首版暂不支持网页账号额度';
+      els.webStatusText.className = '';
+      els.webStatusDot.className = 'web-dot';
+      els.webLoginBtn.textContent = '暂不支持';
+      els.webLoginBtn.disabled = true;
+      els.webLogoutBtn.hidden = true;
+      var note = $('androidWebNote');
+      if (!note) {
+        note = document.createElement('div');
+        note.id = 'androidWebNote';
+        note.className = 'field-hint';
+        els.webPanel.insertBefore(note, els.webPanel.firstChild);
+      }
+      note.textContent = 'Android 版不含网页账号额度：网页登录依赖桌面窗口与浏览器会话。请在“API”或“本地”分类中选择来源。';
+      note.hidden = false;
+    }
+  }
+
+  function ensureAndroidCleartextHint() {
+    if (!IS_ANDROID || !els.baseUrl) return null;
+    var hint = $('androidCleartextHint');
+    if (!hint) {
+      hint = document.createElement('div');
+      hint.id = 'androidCleartextHint';
+      hint.className = 'field-hint';
+      hint.style.cssText = 'color:#d9a441;margin-top:6px;';
+      hint.hidden = true;
+      if (els.baseUrlField && els.baseUrlField.parentNode) {
+        els.baseUrlField.parentNode.insertBefore(hint, els.baseUrlField.nextSibling);
+      }
+    }
+    return hint;
+  }
+
+  function updateAndroidCleartextHint() {
+    if (!IS_ANDROID) return;
+    var hint = ensureAndroidCleartextHint();
+    if (!hint) return;
+    var isHttp = /^http:\/\//i.test(String(els.baseUrl ? els.baseUrl.value : '').trim());
+    hint.hidden = !isHttp;
+    hint.textContent = '明文 HTTP 仅允许本机或局域网地址（如 127.0.0.1、10.x、192.168.x、172.16–31.x、.local）；只应在可信局域网使用，公网地址必须用 https://。';
+  }
+
+  function setAndroidSwitchDesc(row, text) {
+    if (!row || !row.querySelector) return;
+    var small = row.querySelector('small');
+    if (small) small.textContent = text;
+  }
+
+  // Android 端设置项映射：隐藏不可用的桌面项，改写为 Android 实际行为说明（桌面版直接返回，不改动 DOM）。
+  function applyAndroidUi() {
+    if (!IS_ANDROID) return;
+    [els.alwaysOnTop, els.autoStart].forEach(function (input) {
+      if (!input) return;
+      var row = input.closest ? input.closest('.switch-row') : null;
+      if (!row) return;
+      var prev = row.previousElementSibling;
+      var next = row.nextElementSibling;
+      if (prev && prev.classList && prev.classList.contains('divider')) prev.hidden = true;
+      if (next && next.classList && next.classList.contains('divider')) next.hidden = true;
+      row.hidden = true;
+    });
+    var screenRow = els.screenContext && els.screenContext.closest ? els.screenContext.closest('.switch-row') : null;
+    setAndroidSwitchDesc(screenRow, '开启后每条消息自动弹出录屏授权，并附主屏截图与 OCR 文字；只捕获主屏，多屏设备会在上下文里如实注明未捕获的屏幕。仅“完全开放”可用。');
+    var controlRow = els.computerControl && els.computerControl.closest ? els.computerControl.closest('.switch-row') : null;
+    setAndroidSwitchDesc(controlRow, '实验功能：需在系统设置中开启“Navi 界面操作”无障碍服务。开启后可按界面元素点击、填写、滚动、打开应用；仅“完全开放”可用，且只在消息需要操作界面时生效。');
+    var androidPanel = $('androidPanel');
+    if (androidPanel) androidPanel.hidden = false;
+    renderAndroidPanel();
+    updateAndroidCleartextHint();
+  }
+
+  function renderAndroidPanel() {
+    if (!IS_ANDROID) return;
+    var status = $('androidA11yStatus');
+    if (!status) return;
+    var android = state.appInfo && state.appInfo.android ? state.appInfo.android : null;
+    if (!android) {
+      status.textContent = '无法读取无障碍服务状态。';
+      return;
+    }
+    status.textContent = android.accessibilityEnabled
+      ? 'Navi 界面操作（无障碍服务）：已开启。可以在“完全开放”权限且“允许操作电脑”打开时操作界面，用完可在系统设置中关闭。'
+      : 'Navi 界面操作（无障碍服务）：未开启。开启系统设置中的“Navi 界面操作（实验）”后，才能观察、点击、填写、滚动与打开应用；不使用无障碍时不会声明任何 desktop_* 工具。';
   }
 
   function renderSourceOptionSections(isWeb) {
@@ -512,6 +599,7 @@
     els.selectedProviderName.textContent = '当前使用：' + activeProviderName();
 
     els.baseUrl.value = d.baseUrl || '';
+    if (IS_ANDROID) updateAndroidCleartextHint();
     els.model.value = d.model || '';
     els.model.placeholder = item.kind === 'local' && localEngine && localEngine.modelPlaceholder
       ? localEngine.modelPlaceholder
@@ -568,6 +656,18 @@
     var controlRow = els.computerControl.closest ? els.computerControl.closest('.switch-row') : null;
     if (screenRow) screenRow.classList.toggle('disabled', !full);
     if (controlRow) controlRow.classList.toggle('disabled', !full);
+    if (IS_ANDROID) {
+      els.allowedDirectory.readOnly = true;
+      els.allowedDirectory.placeholder = '点击“选择文件夹”授权一个目录';
+      els.allowedDirectoryHint.textContent = 'Android 使用系统文件选择器（SAF）授权一个目录；只有从该目录里选中的文件才能被读取，其他位置不可访问。';
+      if (current === 'restricted') {
+        els.permissionHint.textContent = '限制区域：仅能读取从已授权目录中选择的文件；不读屏、不操作界面。';
+      } else if (current === 'chat') {
+        els.permissionHint.textContent = '仅限聊天：仅文字对话；不读取文件、屏幕，不操作界面，也不能添加附件。';
+      } else {
+        els.permissionHint.textContent = '完全开放：可读取你通过系统选择器选中的文件、按需录屏读屏（每次弹窗授权），并可在开启无障碍服务后操作界面。';
+      }
+    }
   }
 
   function validatePermissionDraft() {
@@ -612,6 +712,7 @@
     els.computerControl.checked = state.settings ? state.settings.computerControl !== false : true;
     els.autoStart.checked = state.settings ? state.settings.autoStart === true : false;
     renderPermissionOptions();
+    applyAndroidUi();
   }
 
   function applySettings(settings, opts) {
@@ -664,9 +765,15 @@
         if (sc.alias && sc.alias.ok === false) bad.push(String(sc.alias.accelerator || '').replace(/CommandOrControl/g, 'Ctrl'));
         if (bad.length) notes.push('唤醒快捷键未生效（可能被占用）：' + bad.join('、'));
       }
-      els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
-        + ' · Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。'
-        + (notes.length ? ' · ' + notes.join('；') : '');
+      if (IS_ANDROID) {
+        els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
+          + ' · Android 版 · 全局快捷键、窗口置顶、开机自启动由系统管理。'
+          + (notes.length ? ' · ' + notes.join('；') : '');
+      } else {
+        els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
+          + ' · Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。'
+          + (notes.length ? ' · ' + notes.join('；') : '');
+      }
       els.fineprint.title = '数据保存在：' + state.appInfo.dataDir;
     }
   }
@@ -709,6 +816,7 @@
     captureForm();
     var item = currentItem();
     var d = currentDraft();
+    if (IS_ANDROID && item.kind === 'web') return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
     if (item.kind === 'web') {
       var vendor = currentWebVendor();
       if (!webVendorLoggedIn(vendor.id)) return setStatus('请先登录 ' + webVendorName(vendor) + ' 账号，再获取模型列表。', 'error');
@@ -750,6 +858,7 @@
     captureForm();
     var item = currentItem();
     var d = currentDraft();
+    if (IS_ANDROID && item.kind === 'web') return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
     var invalid = validateDraft(item, d);
     if (invalid) return setStatus(invalid, 'error');
     state.testing = true;
@@ -778,6 +887,9 @@
   async function saveSettings() {
     if (state.saving) return;
     var payload = buildPayload();
+    if (IS_ANDROID && catalogItem(payload.provider) && catalogItem(payload.provider).kind === 'web') {
+      return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
+    }
     var permissionError = validatePermissionDraft();
     if (permissionError) return setStatus(permissionError, 'error');
     var item = catalogItem(payload.provider);
@@ -814,6 +926,7 @@
 
   async function loginWebAccount() {
     if (state.webLoginBusy) return;
+    if (IS_ANDROID) return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
     var vendor = currentWebVendor();
     state.webLoginBusy = true;
     if (state.currentProvider === 'web') renderWebPanel();
@@ -924,6 +1037,7 @@
         renderProviderGrid();
         renderForm();
         setStatus('已选择 ' + webVendorName(vendor) + '，登录后点击“保存并应用”。', '');
+        if (IS_ANDROID) setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
         markDirty();
         return;
       }
@@ -979,7 +1093,7 @@
     bindLocalInput(els.localExtraBody, 'extraBody', false);
     bindLocalInput(els.localSendThinking, 'sendThinking', true);
 
-    els.baseUrl.addEventListener('input', function () { currentDraft().baseUrl = els.baseUrl.value.trim(); markDirty(); });
+    els.baseUrl.addEventListener('input', function () { currentDraft().baseUrl = els.baseUrl.value.trim(); markDirty(); if (IS_ANDROID) updateAndroidCleartextHint(); });
     els.model.addEventListener('input', function () {
       currentDraft().model = els.model.value.trim();
       if (state.modelMenuOpen) closeModelMenu();
@@ -1119,7 +1233,27 @@
       state.allowedDirectory = els.allowedDirectory.value.trim();
       markDirty();
     });
-    els.browseAllowedDirBtn.addEventListener('click', browseAllowedDirectory);
+    if (els.browseAllowedDirBtn) {
+      els.browseAllowedDirBtn.addEventListener('click', browseAllowedDirectory);
+    }
+    if (IS_ANDROID) {
+      var a11yBtn = $('androidA11yBtn');
+      if (a11yBtn) {
+        a11yBtn.addEventListener('click', function () {
+          if (typeof api.androidOpenAccessibilitySettings === 'function') api.androidOpenAccessibilitySettings();
+        });
+      }
+      // 从系统无障碍设置返回时刷新“是否已开启”的状态。
+      document.addEventListener('navi:resumed', function () {
+        if (typeof api.getState !== 'function') return;
+        api.getState().then(function (st) {
+          if (st && st.appInfo) {
+            state.appInfo = st.appInfo;
+            renderAndroidPanel();
+          }
+        }).catch(function () { /* ignore */ });
+      });
+    }
 
     document.addEventListener('pointerdown', function (event) {
       if (!state.modelMenuOpen) return;
