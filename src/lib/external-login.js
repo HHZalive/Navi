@@ -28,6 +28,10 @@ function unrefTimer(timer) {
 }
 
 function browserCandidates(env = process.env) {
+  if (process.platform === 'linux') {
+    // Linux：常见安装位置 + NAVI_EXTERNAL_BROWSER 指定任意可执行文件。
+    return require('../platform/linux/browser').candidates(env);
+  }
   const pf = env.ProgramFiles || 'C:\\Program Files';
   const pf86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
   const local = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
@@ -47,9 +51,20 @@ function browserCandidates(env = process.env) {
 }
 
 function findSupportedBrowser(env = process.env) {
+  const isExecutable = (p) => {
+    try {
+      if (!p) return false;
+      const st = fs.statSync(p);
+      if (!st.isFile()) return false;
+      if (process.platform !== 'win32') fs.accessSync(p, fs.constants.X_OK);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
   for (const item of browserCandidates(env)) {
     try {
-      if (item.path && fs.existsSync(item.path)) return { path: item.path, name: item.name };
+      if (isExecutable(item.path)) return { path: item.path, name: item.name };
     } catch (_) { /* ignore */ }
   }
   return null;
@@ -302,7 +317,9 @@ class ExternalLoginSession {
     if (!this.browserPath) throw new Error('没有可用的系统浏览器路径');
     if (!this.dataDir) throw new Error('Navi 数据目录不可用');
     this.profileDir = externalProfileDir(this.dataDir, this.vendorId);
-    fs.mkdirSync(this.profileDir, { recursive: true });
+    // 外部浏览器登录 profile 含 Cookie 与登录态：Linux 上按 0700 私有目录创建。
+    fs.mkdirSync(this.profileDir, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') { try { fs.chmodSync(this.profileDir, 0o700); } catch (_) { /* ignore */ } }
     this.port = await getFreePort();
     const args = [
       `--user-data-dir=${this.profileDir}`,

@@ -26,6 +26,11 @@ function ensureOcrHelper(dataDir) {
 
 function ocrImage(imagePath, { dataDir, isTestMode = false, timeoutMs = 5000 } = {}) {
   if (isTestMode) return Promise.resolve('');
+  if (process.platform === 'linux') {
+    // Linux：外部 Tesseract CLI（NAVI_TESSERACT_PATH 可覆盖路径），语言包缺失/未安装时回退为空字符串并记录在 getOcrStatus()。
+    const linuxOcr = require('../platform/linux/ocr');
+    return linuxOcr.recognize(imagePath, { timeoutMs: Math.max(timeoutMs, 15000) }).catch(() => '');
+  }
   if (process.platform !== 'win32') return Promise.resolve('');
   if (!imagePath || !fs.existsSync(imagePath)) return Promise.resolve('');
 
@@ -74,4 +79,12 @@ function ocrImage(imagePath, { dataDir, isTestMode = false, timeoutMs = 5000 } =
   });
 }
 
-module.exports = { ocrImage };
+function getOcrStatus({ fresh = false } = {}) {
+  if (process.platform === 'linux') {
+    // 只探测不阻塞：probe 是异步的，调用方 await 即可；Windows 返回恒可用（由系统 OCR 提供）。
+    return require('../platform/linux/ocr').probe({ fresh });
+  }
+  return Promise.resolve({ available: process.platform === 'win32', bin: 'Windows.Media.Ocr', languages: [], missing: [], error: '' });
+}
+
+module.exports = { ocrImage, getOcrStatus };

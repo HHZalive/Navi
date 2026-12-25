@@ -92,6 +92,12 @@ function readMockContext(dataDir) {
 
 function captureScreenContext({ dataDir, isTestMode = false, timeoutMs = 9000 } = {}) {
   if (isTestMode) return Promise.resolve(readMockContext(dataDir));
+  if (process.platform === 'linux') {
+    // Linux 后端：desktopCapturer 拼合虚拟桌面 + xdotool 读活动窗口，返回结构与 Windows 相同，统一经 normalizeContext。
+    return require('../platform/linux/screen').captureScreenContextLinux({ dataDir, timeoutMs })
+      .then((raw) => normalizeContext(raw))
+      .catch(() => null);
+  }
   if (process.platform !== 'win32') return Promise.resolve(null);
 
   return new Promise((resolve) => {
@@ -159,11 +165,11 @@ function buildScreenContextBlock(ctx, userText, options = {}) {
   const hasShot = Boolean(ctx.screenshotPath);
   const allScreens = ctx.screenshotScope === 'all-screens' || ctx.screenCount > 0;
   const screenCount = Math.max(1, Number(ctx.screenCount) || 1);
-  if (!title || (!url && !pageText && !hasShot)) return '';
+  if (!title && !url && !pageText && !hasShot) return '';
   const lines = [
     '[当前屏幕上下文]',
     '说明：以下内容是 Navi 在用户要求查看屏幕时（或开启每条消息自动读取时）读取的屏幕上下文（窗口信息 + 覆盖所有显示器的完整虚拟桌面截图），请直接据此回答，不要让用户再重复贴网址、正文或截图。',
-    `窗口标题：${title}`,
+    `窗口标题：${title || '（未识别到活动窗口）'}`,
   ];
   if (ctx.processName) lines.push(`应用：${ctx.processName}`);
   if (url) lines.push(`网址：${url}`);

@@ -29,13 +29,14 @@ const {
   findMentionedFiles, listDirectoryNames,
 } = require('./lib/attachments');
 const { ocrImage } = require('./lib/ocr');
-const { toolDefinitions, AutomationExecutor, isDesktopTool } = require('./lib/automation');
+const { toolDefinitions, isDesktopTool } = require('./lib/automation');
 const {
   SEND_IMAGE_TOOL, MAX_SENT_IMAGES, loadImagePayload, collectMarkdownImages,
   listPageImages, collectNewPageImages,
 } = require('./lib/assistant-images');
 const { migrateLegacyDataDir } = require('./lib/data-migration');
 const { WEB_SEARCH_TOOL, webSearch } = require('./lib/web-search');
+const platform = require('./platform');
 
 const APP_NAME = 'Navi';
 const LEGACY_APP_NAME = 'Jimi';
@@ -45,6 +46,10 @@ const MAX_WIN_HEIGHT = 640;
 
 app.setName('Navi');
 if (process.platform === 'win32') app.setAppUserModelId('com.navi.assistant');
+if (platform.isLinux) {
+  // Linux：数据目录 0700、配置/对话/密钥文件 0600 —— 从进程启动起统一收紧新建文件权限。
+  try { process.umask(0o077); } catch (_) { /* ignore */ }
+}
 
 const isTestMode = process.env.DESKTOP_ASSISTANT_TEST === '1';
 const startHidden = process.argv.includes('--autostart') || process.env.DESKTOP_ASSISTANT_START_HIDDEN === '1';
@@ -63,50 +68,38 @@ function isDirWritable(dir) {
 }
 
 let migratedFromLegacy = false;
+const displaySession = platform.getDisplaySession(process.env);
+let trayAvailable = true;
+let overlayFallbackHidden = false;
+const shortcutStatus = { primary: false, alias: false };
 
 function resolveDataDir() {
-  if (process.env.DESKTOP_ASSISTANT_DATA_DIR) {
-    return path.resolve(process.env.DESKTOP_ASSISTANT_DATA_DIR);
-  }
-  const appDataRoot = app.getPath('appData');
-  const localBase = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const roaming = path.join(appDataRoot, APP_NAME);
-  const localRoot = path.join(localBase, APP_NAME);
-  const local = path.join(localRoot, 'data');
-  const portable = path.join(path.dirname(process.execPath), 'data');
-  const candidates = [
-    { dir: roaming, legacy: path.join(appDataRoot, LEGACY_APP_NAME) },
-    { dir: local, legacy: path.join(localBase, LEGACY_APP_NAME, 'data') },
-  ];
-  // 便携回退：当系统目录不可写（受限会话、精简系统等）时，数据放在程序目录旁的 data 文件夹。
-  if (app.isPackaged) candidates.push({ dir: portable, legacy: '' });
-  for (const { dir, legacy } of candidates) {
-    // 首次以 Navi 启动：新目录里还没有 config.json 时，从旧 Jimi 目录复制配置、对话与网页登录分区。
-    // 只复制不删除；旧目录原样保留，可随时回退或手动清理。
-    if (legacy && !fs.existsSync(path.join(dir, 'config.json')) && fs.existsSync(legacy)) {
-      if (migrateLegacyDataDir(legacy, dir)) migratedFromLegacy = true;
-    }
-    if (isDirWritable(dir)) return dir;
-  }
-  return roaming;
+  const resolved = platform.resolveDataDir({
+    appDataRoot: app.getPath('appData'),
+    localBase: process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+    homedir: os.homedir(),
+    execPath: process.execPath,
+    isPackaged: app.isPackaged,
+    env: process.env,
+    migrate: (legacy, target) => {
+      const ok = migrateLegacyDataDir(legacy, target);
+      if (ok) migratedFromLegacy = true;
+      return ok;
+    },
+  });
+  if (resolved && resolved.migrated) migratedFromLegacy = true;
+  return (resolved && resolved.dir) || path.join(app.getPath('appData'), APP_NAME);
 }
 
-// 首次从 Jimi 迁移后，移除旧名字的开机自启项；旧程序路径与数据目录仍原样保留。
+// 首次从 Jimi 迁移后，移除旧名字的开机自启项（Windows 注册表 Run 项 / Linux XDG autostart）；旧数据与旧程序原样保留。
 function cleanupLegacyAutoStart() {
-  if (process.platform !== 'win32' || isTestMode) return;
-  const runKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-  const approvedKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
-  for (const name of ['Jimi', 'com.jimi.assistant', 'jimi-assistant']) {
-    for (const key of [runKey, approvedKey]) {
-      try {
-        spawnSync('reg', ['delete', key, '/v', name, '/f'], { windowsHide: true, stdio: 'ignore' });
-      } catch (_) { /* best effort */ }
-    }
-  }
+  if (isTestMode) return;
+  platform.cleanupLegacyAutoStart({ env: process.env, logError });
 }
 
 const dataDir = resolveDataDir();
 fs.mkdirSync(dataDir, { recursive: true });
+platform.hardenDataDir(dataDir);
 app.setPath('userData', dataDir);
 
 let store = null;
@@ -364,6 +357,10 @@ function showMainWindow() {
 
 function hideMainWindow(showHint = false) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!trayAvailable) {
+    // 没有系统托盘（如未装 AppIndicator 的 GNOME）：隐藏后用户找不回来，改为保持窗口可见。
+    return;
+  }
   mainWindow.hide();
   sendLauncherState();
   if (showHint) writeLauncherLine({ type: 'hint' });
@@ -427,16 +424,18 @@ function rebuildTrayMenu() {
 }
 
 function applyAutoStart(enabled) {
-  if (process.platform !== 'win32') return;
-  if (isTestMode) return; // Never touch the real startup registry during automated tests.
-  try {
-    const login = { openAtLogin: Boolean(enabled), path: process.execPath };
-    if (app.isPackaged) login.args = ['--autostart', '--no-sandbox'];
-    else login.args = [app.getAppPath(), '--autostart', '--no-sandbox'];
-    app.setLoginItemSettings(login);
-  } catch (err) {
-    logError('applyAutoStart', err);
-  }
+  if (isTestMode) return; // Never touch the real startup registry / autostart file during automated tests.
+  // AppImage 的 execPath 在只读临时挂载点里，Linux 后端会优先使用 APPIMAGE 指向的真实文件路径。
+  const applied = platform.applyAutoStart({
+    enabled: Boolean(enabled),
+    app,
+    execPath: process.execPath,
+    appPath: app.getAppPath(),
+    isPackaged: app.isPackaged,
+    env: process.env,
+    logError,
+  });
+  if (!applied) logError('applyAutoStart', `设置开机自启失败（enabled=${Boolean(enabled)}）`);
 }
 
 function applyConfigFlag(key, value) {
@@ -452,18 +451,30 @@ function applyConfigFlag(key, value) {
 }
 
 function createTray() {
-  const icoPath = path.join(assetsDir(), 'tray.ico');
-  const pngPath = path.join(assetsDir(), 'tray.png');
-  let image = nativeImage.createFromPath(icoPath);
-  if (image.isEmpty()) image = nativeImage.createFromPath(pngPath);
-  tray = new Tray(image);
-  rebuildTrayMenu();
-  tray.on('click', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isVisible()) hideMainWindow(false);
-    else showMainWindow();
-  });
-  tray.on('double-click', () => showMainWindow());
+  if (!trayAvailable) {
+    logError('tray', '未检测到系统托盘宿主，主窗口保留任务栏入口（关闭窗口即退出）');
+    return false;
+  }
+  try {
+    const icoPath = path.join(assetsDir(), 'tray.ico');
+    const pngPath = path.join(assetsDir(), 'tray.png');
+    let image = nativeImage.createFromPath(icoPath);
+    if (image.isEmpty()) image = nativeImage.createFromPath(pngPath);
+    tray = new Tray(image);
+    rebuildTrayMenu();
+    tray.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isVisible()) hideMainWindow(false);
+      else showMainWindow();
+    });
+    tray.on('double-click', () => showMainWindow());
+    return true;
+  } catch (err) {
+    tray = null;
+    trayAvailable = false;
+    logError('tray', err);
+    return false;
+  }
 }
 
 function quitApp() {
@@ -513,6 +524,22 @@ function getDraftProviderRuntime(draft, providerId) {
   return runtime;
 }
 
+function buildAppInfo() {
+  return {
+    name: APP_NAME,
+    version: app.getVersion(),
+    dataDir,
+    platform: platform.name,
+    // 密钥保护强度（Linux 上 basic_text / 不可用时 weak=true，设置页会提示）。
+    security: platform.inspectSecrets(safeStorage),
+    // 全局唤醒快捷键注册结果（失败时设置页会提示，避免用户以为已生效）。
+    shortcuts: {
+      primary: { accelerator: TOGGLE_SHORTCUTS.primary, ok: Boolean(shortcutStatus.primary) },
+      alias: { accelerator: TOGGLE_SHORTCUTS.alias, ok: Boolean(shortcutStatus.alias) },
+    },
+  };
+}
+
 function buildAppState() {
   return {
     settings: store.getSafeSettings(),
@@ -523,7 +550,7 @@ function buildAppState() {
     thinkingOptions: THINKING_OPTIONS,
     conversation: store.getConversation().messages,
     runtime: { running: Boolean(activeJob), activeId: activeJob ? activeJob.id : null },
-    appInfo: { name: APP_NAME, version: app.getVersion(), dataDir },
+    appInfo: buildAppInfo(),
   };
 }
 
@@ -1086,7 +1113,17 @@ function setAutomationOverlayHidden(hidden) {
       mainWindow.setOpacity(1);
     }
   } catch (err) {
+    // 某些 Linux 合成器不支持透明/忽略鼠标：退回直接隐藏/显示窗口，保证自动化期间 Navi 不挡路。
     logError('automationOverlay', err);
+    try {
+      if (hidden) {
+        mainWindow.hide();
+        overlayFallbackHidden = true;
+      } else if (overlayFallbackHidden) {
+        mainWindow.show();
+        overlayFallbackHidden = false;
+      }
+    } catch (_) { /* ignore */ }
   }
 }
 
@@ -1098,6 +1135,14 @@ function restoreNaviAfterAutomation() {
     mainWindow.setAlwaysOnTop(Boolean(store.getConfig().alwaysOnTop));
   } catch (err) {
     logError('automationRestore', err);
+  }
+  try {
+    if (overlayFallbackHidden) {
+      mainWindow.show();
+      overlayFallbackHidden = false;
+    }
+  } catch (err) {
+    logError('automationRestore.show', err);
   }
 }
 
@@ -1762,7 +1807,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
   let usedDesktopTools = false;
   try {
     if (computerControl) {
-      executor = new AutomationExecutor({ dataDir, isTestMode, logError });
+      executor = platform.createAutomationExecutor({ dataDir, isTestMode, logError });
       lastAutomationExecutor = executor;
     }
 
@@ -2589,7 +2634,7 @@ function registerIpc() {
     webVendors: WEB_VENDORS,
     permissionOptions: PERMISSION_OPTIONS,
     thinkingOptions: THINKING_OPTIONS,
-    appInfo: { name: APP_NAME, version: app.getVersion(), dataDir },
+    appInfo: buildAppInfo(),
   }));
   ipcMain.handle('settings:save', (_event, draft) => handleSaveSettings(draft));
   ipcMain.handle('settings:test', (_event, draft) => handleTestProvider(draft));
@@ -2629,12 +2674,14 @@ function createMainWindow() {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
-    resizable: false,
+    resizable: Boolean(displaySession.nativeWayland),
     movable: true,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    skipTaskbar: true,
+    // 有系统托盘（Windows 或有 StatusNotifier 的 Linux 桌面）时收起为托盘常驻；
+    // 没有托盘时保留任务栏入口（skipTaskbar=false），否则窗口隐藏后无法找回。
+    skipTaskbar: trayAvailable,
     alwaysOnTop: Boolean(store.getConfig().alwaysOnTop),
     hasShadow: false,
     show: false,
@@ -2662,6 +2709,11 @@ function createMainWindow() {
 
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
+      if (!trayAvailable) {
+        // 无托盘宿主：关闭窗口即退出应用（保留任务栏入口，不存在“隐藏后找不回来”的状态）。
+        isQuitting = true;
+        return;
+      }
       event.preventDefault();
       hideMainWindow(true);
     }
@@ -2706,8 +2758,10 @@ function registerGlobalShortcuts() {
     const accelerator = TOGGLE_SHORTCUTS[key];
     try {
       const ok = globalShortcut.register(accelerator, toggleMainWindowFromShortcut);
+      shortcutStatus[key] = Boolean(ok);
       if (!ok) logError('globalShortcut', `${accelerator} 注册失败，可能被其他程序占用`);
     } catch (err) {
+      shortcutStatus[key] = false;
       logError('globalShortcut', err);
     }
   });
@@ -2715,6 +2769,10 @@ function registerGlobalShortcuts() {
 
 async function bootstrap() {
   store = new Store({ dataDir, crypto: cryptoAdapter }).init();
+  try {
+    const secretsState = platform.inspectSecrets(safeStorage);
+    if (secretsState.weak && secretsState.message) logError('safeStorage', secretsState.message);
+  } catch (err) { logError('safeStorage.inspect', err); }
   anchor = isAnchorVisible(store.getConfig().anchor) ? store.getConfig().anchor : defaultAnchor();
 
   // GPT / Gemini 在部分网络下必须走本机 VPN 代理，Claude 则复用同一出站。
@@ -2791,6 +2849,8 @@ async function bootstrap() {
   }
 
   registerIpc();
+  // 先判断系统托盘是否可用：没有 StatusNotifierWatcher 的 Linux 桌面保留任务栏入口，不隐藏到托盘。
+  trayAvailable = isTestMode ? true : platform.isTraySupported({ env: process.env, logError });
   createMainWindow();
   if (useLauncherTray) setupLauncherBridge();
   createTray();

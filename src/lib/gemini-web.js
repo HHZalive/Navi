@@ -7,10 +7,11 @@
 
 const { randomUUID } = require('crypto');
 const { findWebModel } = require('./web-catalog');
+const { chromeUserAgent } = require('./user-agent');
 
 const GEMINI_WEB_ORIGIN = 'https://gemini.google.com';
 const CHROME_MAJOR = process.versions.chrome ? String(process.versions.chrome).split('.')[0] : '131';
-const USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+const USER_AGENT = chromeUserAgent(CHROME_MAJOR);
 
 function abortError() {
   const err = new Error('任务已取消');

@@ -23,7 +23,7 @@ const {
 const EXTERNAL_LOGIN_VENDORS = new Set(['gpt', 'claude', 'gemini']);
 
 const CHROME_MAJOR = process.versions.chrome ? String(process.versions.chrome).split('.')[0] : '131';
-const BROWSER_USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+const BROWSER_USER_AGENT = require('./user-agent').chromeUserAgent(CHROME_MAJOR);
 const READ_TOKEN_SCRIPT = '(() => { try { return localStorage.getItem("userToken") || ""; } catch (_) { return ""; } })()';
 
 class WebAccountManager {

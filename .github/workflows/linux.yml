@@ -1,0 +1,76 @@
+name: Linux CI
+
+on:
+  push:
+    branches: [ main, 'feat/linux-desktop' ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'CROSS_PLATFORM_HANDOFF.md'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: linux-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-pack:
+    name: Test & pack (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb openbox xdotool x11-utils xclip imagemagick \
+            tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-jpn \
+            dpkg-dev
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Unit tests (Windows-compatible suites + Linux platform suite)
+        run: npm test
+
+      - name: Linux platform smoke test under Xvfb
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" bash -c '
+            openbox >/dev/null 2>&1 &
+            sleep 1
+            npm run test:linux:e2e
+          '
+
+      - name: Pack AppImage and deb
+        run: npm run pack:linux
+        env:
+          NAVI_PACK_CACHE: ${{ runner.temp }}/navi-pack-cache
+
+      - name: Verify artifacts
+        run: |
+          ls -lh release/*.AppImage release/*.deb
+          dpkg-deb -I release/Navi-*-linux-x64.deb | sed -n '1,40p'
+          dpkg-deb -c release/Navi-*-linux-x64.deb | grep -E 'app\.asar|bin/navi|applications/navi\.desktop|doc/navi|icons/hicolor'
+
+      - name: Upload AppImage and deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: navi-linux-x64
+          path: |
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+          retention-days: 7

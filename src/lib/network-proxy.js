@@ -56,6 +56,10 @@ function envProxyUrl(env = process.env) {
 }
 
 function readSystemProxy(execFileSyncImpl = execFileSync) {
+  if (process.platform === 'linux') {
+    // Linux：读取 GNOME gsettings 手动代理（未配置 / 非 GNOME 桌面返回空字符串）。
+    return require('../platform/linux/proxy').readLinuxSystemProxy(execFileSyncImpl);
+  }
   if (process.platform !== 'win32') return '';
   try {
     const out = execFileSyncImpl(

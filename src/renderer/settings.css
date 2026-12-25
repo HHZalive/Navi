@@ -32,8 +32,8 @@ html[data-theme="cmd"] {
   --accent-line-soft: #555555;
   --soft-text: #cccccc;
 
-  --font-ui: "SimSun", "宋体", "NSimSun", "新宋体", "MS Gothic", monospace;
-  --font-mono: "Fixedsys", "Lucida Console", "Courier New", "SimSun", monospace;
+  --font-ui: "SimSun", "宋体", "NSimSun", "新宋体", "MS Gothic", "Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "DejaVu Sans", monospace;
+  --font-mono: "Fixedsys", "Lucida Console", "Courier New", "SimSun", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", "Liberation Mono", monospace;
   --ease-out: steps(2, end);
 }
 
@@ -61,8 +61,8 @@ html[data-theme="dos"] {
   --danger-ink: #ffdddd;
   --accent-line-soft: rgba(85, 255, 255, 0.65);
   --soft-text: #bbbbdd;
-  --font-ui: "SimSun", "宋体", "NSimSun", "新宋体", "MS Gothic", monospace;
-  --font-mono: "Fixedsys", "Lucida Console", "Courier New", "SimSun", monospace;
+  --font-ui: "SimSun", "宋体", "NSimSun", "新宋体", "MS Gothic", "Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "DejaVu Sans", monospace;
+  --font-mono: "Fixedsys", "Lucida Console", "Courier New", "SimSun", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
 
 :root {

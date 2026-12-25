@@ -9,11 +9,12 @@ const { randomUUID, randomBytes } = require('crypto');
 const { gzipSync } = require('zlib');
 const { findWebModel } = require('./web-catalog');
 const { SseParser } = require('./deepseek-web');
+const { chromeUserAgent } = require('./user-agent');
 
 const CLAUDE_WEB_ORIGIN = 'https://claude.ai';
 const CLAUDE_CAPABILITIES = 'mfa_sms_v1, mfa_email_v1, plugin_reach_v2, saved_notice_line_v1, greeting_timed_line_v1, tawny_sandpiper_v1';
 const CHROME_MAJOR = process.versions.chrome ? String(process.versions.chrome).split('.')[0] : '131';
-const USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+const USER_AGENT = chromeUserAgent(CHROME_MAJOR);
 
 function abortError() {
   const err = new Error('任务已取消');

@@ -10,7 +10,7 @@
 const DEEPSEEK_WEB_ORIGIN = 'https://chat.deepseek.com';
 const DEEPSEEK_WEB_LOGIN_URL = `${DEEPSEEK_WEB_ORIGIN}/`;
 const BROWSER_CHROME_MAJOR = process.versions.chrome ? String(process.versions.chrome).split('.')[0] : '131';
-const DEEPSEEK_USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${BROWSER_CHROME_MAJOR}.0.0.0 Safari/537.36`;
+const DEEPSEEK_USER_AGENT = require('./user-agent').chromeUserAgent(BROWSER_CHROME_MAJOR);
 const DEEPSEEK_SESSION_PATH = '/api/v0/chat_session/create';
 const DEEPSEEK_POW_PATH = '/api/v0/chat/create_pow_challenge';
 const DEEPSEEK_COMPLETION_PATH = '/api/v0/chat/completion';

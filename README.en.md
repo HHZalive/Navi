@@ -20,11 +20,15 @@ Preview: [CMD Monochrome](docs/themes/cmd-main.png) · [DOS Blue](docs/themes/do
 - **Images and files**: drag in, pick, or simply name a file to read images, text, code, Markdown, and more.
 - **GPT image generation**: with a ChatGPT web account you can ask it to generate images directly, and generated images appear in the Navi conversation automatically (same for Gemini web).
 - **Desktop automation**: with "Full access" permission and "Allow computer control" enabled, you can direct Navi to operate Notepad, browsers, installers, and other windows.
-- **Tray and global hotkeys**: closing only hides to the tray and keeps running in the background; `Ctrl + Alt + J` or `Ctrl + Alt + Space` shows / hides it at any time.
+- **Tray and global hotkeys**: when a tray is available, closing only hides to the tray and keeps running in the background (on Linux without a tray host, closing the window quits); `Ctrl + Alt + J` or `Ctrl + Alt + Space` shows / hides it at any time.
 
 ## Download and Launch
 
-Download `Navi-1.0.4-win32-x64.zip` from [GitHub Releases](https://github.com/HHZalive/Navi/releases) and extract it:
+Download the package for your platform from [GitHub Releases](https://github.com/HHZalive/Navi/releases).
+
+### Windows
+
+Download `Navi-1.2.0-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -32,11 +36,39 @@ Download `Navi-1.0.4-win32-x64.zip` from [GitHub Releases](https://github.com/HH
 
 > This version is not code-signed. If Windows SmartScreen appears on first launch, click "More info → Run anyway". The release package contains no API keys, local configuration, cookies, or conversation history.
 
+### Linux
+
+Download `Navi-1.2.0-linux-x64.AppImage` or `Navi-1.2.0-linux-x64.deb` (x86_64, X11 / XWayland session):
+
+- **AppImage**: `chmod +x Navi-1.2.0-linux-x64.AppImage && ./Navi-1.2.0-linux-x64.AppImage`. If FUSE 2 is not installed, run `APPIMAGE_EXTRACT_AND_RUN=1 ./Navi-1.2.0-linux-x64.AppImage` to extract and run directly.
+- **deb** (Debian / Ubuntu): `sudo apt install ./Navi-1.2.0-linux-x64.deb` (pulls in GTK 3, NSS and other Electron runtime libraries as needed); then open Navi from the application menu or run `navi` in a terminal.
+- **Optional external dependencies**: screen-reading OCR needs `tesseract-ocr` with the `tesseract-ocr-chi-sim` and `tesseract-ocr-jpn` language packs; desktop automation and active-window reading need `xdotool`, `xclip`, `x11-utils`; the screenshot fallback needs ImageMagick (`import`). Missing tools only disable the corresponding capability, and Navi reports which packages are missing.
+- Install all optional dependencies on Ubuntu / Debian with one command: `sudo apt install tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-jpn xdotool xclip x11-utils imagemagick`.
+
+### Linux Notes (New in 1.2.0)
+
+The Linux build shares the UI, AI sources, permissions, and chat features with Windows; system-facing capabilities are implemented for X11 / XWayland:
+
+| Capability | Linux implementation | Difference from Windows |
+| --- | --- | --- |
+| Tray | Detects the desktop's StatusNotifierWatcher (works on KDE and similar); `NAVI_TRAY=0/1` forces off / on | Without a tray host the window is not hidden to tray and closing it quits; Windows always has a system tray |
+| Launch at startup | Writes `~/.config/autostart/navi.desktop` (XDG Autostart); AppImage writes the real image path | Does not use registry Run keys |
+| Global hotkeys | Electron global shortcuts; registration results are reported to settings | Settings footer warns when registration fails |
+| Key protection | Prefers GNOME Keyring / KWallet; warns in settings when only `basic_text` is available | Windows uses DPAPI |
+| System proxy | Reads the GNOME `gsettings` manual proxy (https first, falls back to http) | Windows reads the system (IE) proxy |
+| Screen reading | `desktopCapturer` stitches per-display shots into the full desktop; `xdotool` + `xprop` read the active window; page body text is not read | Windows additionally provides page / window text layers; Linux sends screenshots only |
+| OCR | Calls system Tesseract with whichever of `chi_sim`, `eng`, `jpn` language packs are installed | Windows uses the built-in system OCR |
+| Desktop automation | `xdotool` mouse/keyboard, `xclip` clipboard paste (supports Chinese and multi-line text); no AT-SPI semantic controls in this release, so it works with window-screenshot coordinates | Windows reads semantic controls via UI Automation and prefers them |
+| Web-account external login | Local Chrome / Chromium / Edge / Brave, or `NAVI_EXTERNAL_BROWSER` pointing to an executable | Chrome / Edge on Windows |
+| Native Wayland | Degraded support only: without XWayland the window is made resizable; screenshots, active-window reading, global hotkeys, tray, and automation may be unavailable | Use an X11 / Xorg session or XWayland at the login screen |
+
+The Linux capabilities above have been smoke-tested automatically on an Ubuntu 22.04 Xvfb virtual display; real GNOME / KDE desktops, multi-monitor mixed scaling, and native Wayland still need on-device verification.
+
 ## AI Sources
 
 | Category | Includes | Notes |
 | --- | --- | --- |
-| **API** | DeepSeek, Zhipu GLM, Kimi, GPT, Gemini, Claude, Qwen, MiniMax, Custom API | Enter your own Base URL, model, and API key; Custom API can connect to any OpenAI-compatible endpoint and the key is optional; keys are encrypted by Windows and stored only on this machine |
+| **API** | DeepSeek, Zhipu GLM, Kimi, GPT, Gemini, Claude, Qwen, MiniMax, Custom API | Enter your own Base URL, model, and API key; Custom API can connect to any OpenAI-compatible endpoint and the key is optional; keys are encrypted by the system and stored only on this machine (Windows DPAPI / Linux keyring) |
 | **Local models** | llama.cpp, Ollama, LM Studio, vLLM, SGLang, KoboldCpp, LocalAI, Text Generation WebUI, Jan, custom OpenAI-compatible services | Configurable context length, max output, temperature, Top P, whether to send a thinking parameter, and custom request JSON |
 | **Web** | DeepSeek, ChatGPT, Claude, Gemini web accounts | Log in with your own web account and use web quota through a local loopback proxy; no API key needed and no tool definitions are sent; supports text and OCR of image text, and when the account allows it, ChatGPT / Gemini web can generate images directly inside Navi |
 
@@ -53,7 +85,7 @@ Download `Navi-1.0.4-win32-x64.zip` from [GitHub Releases](https://github.com/HH
 - **Screen reading is off by default**: it only triggers when a message explicitly asks to look at the screen, the current page, the desktop, or a specific window; screenshots and page text are sent only with that request and are not written to conversation history.
 - **Automatic file-name lookup**: a full file name, a name with extension, or a full path resolves directly; a bare file name without extension requires clear nearby intent such as "read / look at / analyze / open". Auto-matching excludes shortcuts and program files such as `.lnk`, `.exe`, `.bat`, `.cmd` by default; these can be dragged in manually.
 - **No stale-permission contamination**: after switching permissions, the next request carries a client declaration telling the model that earlier conclusions under the old permission are void and the current permission applies.
-- **Credentials stay local**: API keys are encrypted with Electron `safeStorage` / Windows DPAPI and stored in `%APPDATA%\Navi\config.json`; the settings page never echoes them in plain text.
+- **Credentials stay local**: API keys are encrypted with Electron `safeStorage` / Windows DPAPI and stored in `%APPDATA%\Navi\config.json`; the settings page never echoes them in plain text. On Linux the system keyring (GNOME Keyring / KWallet) is used; when only `basic_text` is available, settings warns that key protection is degraded, and the data directory / config files use `0700` / `0600` permissions.
 
 ## Usage
 
@@ -87,18 +119,22 @@ With "Allow computer control" enabled, you can simply say things like "Open Note
 ## Settings and Data
 
 - **Settings page**: connection configuration for AI sources, model and conversation (thinking effort / permissions), system prompt, and desktop behavior (always on top, allow computer control, read the screen on every message, launch at startup).
-- **Data directory**: defaults to `%APPDATA%\Navi`, overridable with the `DESKTOP_ASSISTANT_DATA_DIR` environment variable; contains `config.json`, `conversation.json`, separate partitions for web accounts, and temporary screenshots/logs.
-- **Quit completely**: right-click the tray icon and choose "Quit Navi", or open the settings page and click "Quit Navi" at the bottom.
-- **Uninstall**: `Uninstall.exe` first terminates the process, then removes startup entries, shortcuts, `%APPDATA%\Navi`, `%LOCALAPPDATA%\Navi`, and temporary directories. Deleting only the extracted folder will not remove these data.
+- **Data directory**: defaults to `%APPDATA%\Navi` on Windows and `~/.config/Navi` on Linux (follows `$XDG_CONFIG_HOME`), overridable with the `DESKTOP_ASSISTANT_DATA_DIR` environment variable; contains `config.json`, `conversation.json`, separate partitions for web accounts, and temporary screenshots/logs. On Linux, setting `NAVI_PORTABLE=1` uses a portable `data/` directory next to the executable when that directory is writable.
+- **Quit completely**: right-click the tray icon and choose "Quit Navi", or open the settings page and click "Quit Navi" at the bottom; without a tray, closing the window quits directly.
+- **Uninstall**: on Windows, `Uninstall.exe` first terminates the process, then removes startup entries, shortcuts, `%APPDATA%\Navi`, `%LOCALAPPDATA%\Navi`, and temporary directories; deleting only the extracted folder will not remove these data. On Linux, remove the deb with `sudo apt remove navi` or simply delete the AppImage; neither removes `~/.config/Navi` or `~/.config/autostart/navi.desktop`, which must be cleaned up manually if desired.
 
 ## Development and Packaging
 
-Requirements: Windows 10/11, Node.js 22+, npm.
+Requirements:
+
+- **Windows**: Windows 10/11, Node.js 22+, npm.
+- **Linux**: x86_64, Ubuntu 22.04+ or a similar distribution, Node.js 22+, npm. Packaging needs `dpkg-dev` (`dpkg-shlibdeps`, `dpkg-deb`); the smoke test needs X11 or `xvfb`, a window manager (such as `openbox`), `xdotool`, `xclip`, `x11-utils`, ImageMagick, and Tesseract (`tesseract-ocr`, `tesseract-ocr-chi-sim`, `tesseract-ocr-jpn`).
 
 ```powershell
+# Windows
 npm install          # Install dev dependencies (Electron 45.8.2, etc.)
 npm start            # Start in development mode
-npm test             # Pure Node unit tests (image helpers, input matching, web protocol/storage)
+npm test             # Pure Node unit tests (image helpers, input matching, web protocol/storage, platform layer)
 npm run test:images  # Image sending and web image capture tests
 npm run test:e2e     # Electron end-to-end regression
 npm run test:web     # Web quota tests (fully local simulation)
@@ -107,21 +143,37 @@ npm run pack:release # Only build the GitHub release zip, without overwriting th
 npm run install:app  # Reinstall the existing release artifact only
 ```
 
+```bash
+# Linux
+npm install
+npm start
+npm test                # Pure Node unit tests (including platform layer tests/platform-linux.test.js)
+npm run test:platform   # Platform layer unit tests only (runs on Windows and Linux)
+npm run test:linux:e2e  # Linux desktop smoke test (needs X11 or Xvfb)
+npm run pack:linux      # Build AppImage and deb into release/
+```
+
 - The packaging script cleans and verifies the output to ensure it contains no `config.json`, `conversation.json`, logs, or API keys, and checks that the project `LICENSE`, `THIRD_PARTY_NOTICES.md`, and the Electron and Chromium license files are all present.
+- Headless Linux smoke test: `xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:linux:e2e`; run a window manager (such as `openbox`) alongside it, otherwise active-window detection may come back empty. CI is defined in `.github/workflows/linux.yml`.
+- `pack:linux` downloads `appimagetool` into `~/.cache/navi-pack/` (override with `NAVI_PACK_CACHE`, `NAVI_APPIMAGETOOL`) and supports `--deb-only` / `--appimage-only`; the deb `Depends` field is generated from the Electron binary's actual dependencies by `dpkg-shlibdeps`.
 - Before running `npm run test:e2e`, quit the running Navi from the tray to avoid conflicts over global hotkeys and the named pipe; test data is written to `.tmp-test-data/`.
-- Project layout: `src/main.js` main process, `src/renderer/` UI, `src/lib/` protocol/attachment/screen-reading/automation modules, `scripts/` packaging and install scripts, `tests/` tests. For more module details, read the Chinese comments in the source.
+- Project layout: `src/main.js` main process, `src/platform/` platform layer (`windows/`, `linux/`), `src/renderer/` UI, `src/lib/` protocol/attachment/screen-reading/automation modules, `scripts/` packaging and install scripts, `tests/` tests. For more module details, read the Chinese comments in the source.
 
 ## Known Limitations
 
 - Single conversation only, no multi-session list; clicking `+` clears the current conversation.
-- Web quota depends on the official web structure and login state; GPT / Claude / Gemini require logging in with local Chrome or Edge. It does not operate the computer and, apart from image generation by ChatGPT / Gemini web itself, supports only text and OCR of image text. If official APIs or page structures change, the corresponding adapter may need updating.
+- Web quota depends on the official web structure and login state; GPT / Claude / Gemini require logging in with local Chrome or Edge (Linux supports Chrome / Chromium / Edge / Brave, or `NAVI_EXTERNAL_BROWSER`). It does not operate the computer and, apart from image generation by ChatGPT / Gemini web itself, supports only text and OCR of image text. If official APIs or page structures change, the corresponding adapter may need updating.
 - Self-drawn or game interfaces without accessibility controls fall back to screenshot-coordinate clicks, which may still miss if the screen changes quickly or elements are small.
-- Elevated windows (UAC prompts) and the Windows lock screen cannot be controlled by Navi running with normal privileges.
-- Not code-signed; some restricted environments may show SmartScreen or antivirus warnings.
+- Windows: elevated windows (UAC prompts) and the Windows lock screen cannot be controlled by Navi running with normal privileges.
+- Windows: not code-signed; some restricted environments may show SmartScreen or antivirus warnings.
 - The tray icon may be folded into the `^` overflow area by Windows; enable it in "Taskbar settings → Select which icons appear on the taskbar".
+- The Linux build supports X11 / XWayland sessions only; on native Wayland (without XWayland) the window is only made resizable as a fallback, and screenshots, active-window reading, global hotkeys, tray, and desktop automation may be unavailable.
+- The Linux tray depends on the desktop's StatusNotifierWatcher support (e.g. KDE; GNOME does not show tray icons by default); without a tray, the close button quits directly.
+- Linux desktop automation does not integrate an AT-SPI semantic tree in this release and works with window-screenshot coordinates and the keyboard; on-screen text relies on model vision or system Tesseract (extra language packs such as `jpn` must be installed).
+- Linux multi-monitor mixed scaling (different DPI per display) and real GNOME / KDE desktops have not yet been verified on hardware.
 
 ## License and Credits
 
 - The project's own code is under the [MIT License](LICENSE).
-- Uses the open-source **Electron 45.8.2** as the Windows runtime; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components and license texts. Navi is not affiliated with, partnered with, or endorsed by Electron, Chromium, or Node.js.
+- Uses the open-source **Electron 45.8.2** as the Windows and Linux runtime, and the Linux AppImage embeds the AppImage runtime (type2-runtime, MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components and license texts. Navi is not affiliated with, partnered with, or endorsed by Electron, Chromium, or Node.js.
 - For contributing, see [CONTRIBUTING.md](CONTRIBUTING.md); for security issues, report privately as described in [SECURITY.md](SECURITY.md). Feedback is also welcome via [Issues](https://github.com/HHZalive/Navi/issues).

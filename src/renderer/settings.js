@@ -654,8 +654,19 @@
     applyTheme(state.theme);
     renderAll();
     if (state.appInfo) {
+      var notes = [];
+      var sec = state.appInfo.security;
+      if (sec && sec.weak && sec.message) notes.push('密钥保护：' + sec.message);
+      var sc = state.appInfo.shortcuts;
+      if (sc) {
+        var bad = [];
+        if (sc.primary && sc.primary.ok === false) bad.push(String(sc.primary.accelerator || '').replace(/CommandOrControl/g, 'Ctrl'));
+        if (sc.alias && sc.alias.ok === false) bad.push(String(sc.alias.accelerator || '').replace(/CommandOrControl/g, 'Ctrl'));
+        if (bad.length) notes.push('唤醒快捷键未生效（可能被占用）：' + bad.join('、'));
+      }
       els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
-        + ' · Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。';
+        + ' · Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。'
+        + (notes.length ? ' · ' + notes.join('；') : '');
       els.fineprint.title = '数据保存在：' + state.appInfo.dataDir;
     }
   }
