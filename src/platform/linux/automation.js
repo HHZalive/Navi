@@ -97,12 +97,12 @@ async function getPointerPosition() {
 
 function smoothMoveArgs(from, to, { durationMs = 0, easing = 'out' } = {}) {
   if (!from || !Number.isFinite(from.x) || !Number.isFinite(from.y)) {
-    return ['mousemove', '--sync', String(to.x), String(to.y)];
+    return ['mousemove', String(to.x), String(to.y)];
   }
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const dist = Math.hypot(dx, dy);
-  if (dist < 2) return ['mousemove', '--sync', String(to.x), String(to.y)];
+  if (dist < 2) return ['mousemove', String(to.x), String(to.y)];
   const dur = durationMs || Math.max(80, Math.min(280, 80 + dist * 0.1));
   const steps = Math.max(5, Math.min(16, Math.round(dur / 16)));
   const sleepSec = Math.max(0.004, dur / steps / 1000);
@@ -122,16 +122,16 @@ function smoothMoveArgs(from, to, { durationMs = 0, easing = 'out' } = {}) {
     lastX = nx;
     lastY = ny;
   }
-  tokens.push('mousemove', '--sync', String(to.x), String(to.y));
   return tokens;
 }
 
 async function movePointerSmooth(from, to) {
+  if (from && Math.round(from.x) === to.x && Math.round(from.y) === to.y) return { ok: true, stdout: '', stderr: '' };
   const args = smoothMoveArgs(from, to);
   const res = await screen.runCmd('xdotool', args, { timeoutMs: 3000 });
   if (res.ok) return res;
-  // 某些 xdotool 版本不接受链式平滑参数时退回单次移动，保持旧行为可用。
-  return screen.runCmd('xdotool', ['mousemove', '--sync', String(to.x), String(to.y)], { timeoutMs: 2000 });
+  // 某些 xdotool 版本不接受链式平滑参数时退回单次移动；不用 --sync，避免目标与当前坐标相同时卡到超时。
+  return screen.runCmd('xdotool', ['mousemove', String(to.x), String(to.y)], { timeoutMs: 2000 });
 }
 
 function isExecutableFile(p) {
