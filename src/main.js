@@ -272,6 +272,8 @@ function scheduleAnchorSave() {
 }
 
 const LAUNCHER_PIPE = '\\\\.\\pipe\\Navi-Tray-v1';
+const LAUNCHER_MAX_BUFFER = 64 * 1024;
+const LAUNCHER_MAX_COMMAND = 256;
 let launcherServer = null;
 let launcherSocket = null;
 let launcherBuffer = '';
@@ -328,7 +330,16 @@ function setupLauncherBridge() {
         while ((idx = launcherBuffer.indexOf('\n')) >= 0) {
           const command = launcherBuffer.slice(0, idx).trim();
           launcherBuffer = launcherBuffer.slice(idx + 1);
+          if (command.length > LAUNCHER_MAX_COMMAND) {
+            launcherBuffer = '';
+            try { socket.destroy(); } catch (_) { /* ignore */ }
+            return;
+          }
           if (command) handleLauncherCommand(command);
+        }
+        if (launcherBuffer.length > LAUNCHER_MAX_BUFFER) {
+          launcherBuffer = '';
+          try { socket.destroy(); } catch (_) { /* ignore */ }
         }
       });
       socket.on('error', () => { /* launcher closed the pipe */ });

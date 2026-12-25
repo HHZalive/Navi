@@ -201,7 +201,7 @@ async function fetchWithConnectTimeout(url, options, signal, connectTimeoutMs = 
   try {
     const res = await fetch(url, { ...options, signal: controller.signal });
     clearTimeout(timer);
-    return { res, cleanup: () => { if (signal) signal.removeEventListener('abort', onAbort); } };
+    return { res, controller, cleanup: () => { if (signal) signal.removeEventListener('abort', onAbort); } };
   } catch (err) {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onAbort);
@@ -376,6 +376,7 @@ async function streamChat({
   localOptions = null,
   tools = null,
   toolChoice = 'auto',
+  idleTimeoutMs = 120000,
 }) {
   if (!baseUrl) throw new Error('尚未填写接口地址，请先打开设置。');
   if (!model) throw new Error('尚未填写模型名称，请先打开设置。');
@@ -394,7 +395,7 @@ async function streamChat({
     body.tools = tools;
     if (toolChoice) body.tool_choice = toolChoice;
   }
-  const { res, cleanup } = await fetchWithConnectTimeout(url, {
+  const { res, controller, cleanup } = await fetchWithConnectTimeout(url, {
     method: 'POST',
     headers: buildHeaders(apiKey, {
       'Content-Type': 'application/json',
@@ -402,6 +403,23 @@ async function streamChat({
     }),
     body: JSON.stringify(body),
   }, signal);
+
+  const idleMs = Number(idleTimeoutMs) > 0 ? Number(idleTimeoutMs) : 120000;
+  const idleLabel = idleMs >= 1000 ? `${Math.round(idleMs / 1000)} 秒` : `${idleMs} 毫秒`;
+  let idleTimedOut = false;
+  const runWithIdleTimeout = (task) => {
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        idleTimedOut = true;
+        const e = new Error(`模型响应超时：超过 ${idleLabel}未收到数据，已结束本次生成。`);
+        e.code = 'TIMEOUT';
+        reject(e);
+        try { controller.abort(); } catch (_) { /* ignore */ }
+      }, idleMs);
+    });
+    return Promise.race([task(), timeoutPromise]).finally(() => clearTimeout(timer));
+  };
 
   let reader = null;
   try {
@@ -459,7 +477,7 @@ async function streamChat({
       };
 
       while (!doneStream) {
-        const { value, done } = await reader.read();
+        const { value, done } = await runWithIdleTimeout(() => reader.read());
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         let idx;
@@ -475,7 +493,7 @@ async function streamChat({
         for (const line of buffer.split('\n')) handleSseLine(line);
       }
     } else {
-      const raw = await res.text();
+      const raw = await runWithIdleTimeout(() => res.text());
       let data = null;
       try { data = JSON.parse(raw); } catch (_) { /* ignore */ }
       if (data && data.error) {
@@ -515,6 +533,11 @@ async function streamChat({
     }
     return { text: fullText, usage, model, toolCalls, finishReason };
   } catch (err) {
+    if (idleTimedOut) {
+      const e = new Error(`模型响应超时：超过 ${idleLabel}未收到数据，已结束本次生成。`);
+      e.code = 'TIMEOUT';
+      throw e;
+    }
     if (signal && signal.aborted) throw makeAbortError();
     if (isAbortError(err) && !(signal && signal.aborted)) {
       const e = new Error('生成已中断');

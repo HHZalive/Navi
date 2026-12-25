@@ -1,21 +1,23 @@
-# Navi 1.3.4 更新报告
+# Navi 1.3.5 更新报告
 
-版本号升至 **1.3.4**。本次只改 Android 版：缩小悬浮球并改用 Navi 图标；点悬浮球不再进入全屏黑底页面，改为在屏幕下方弹出悬浮输入框，上方保留原来的屏幕。
+版本号升至 **1.3.5**。本次按桌面端代码审查结果修复 Windows / Linux 共用的附件装载、流式响应超时与启动器管道缓冲问题，并补充测试门禁。
 
-## 一、悬浮球缩小与图标替换
+## 一、附件装载上限复核与受限读取
 
-- 悬浮球直径缩小 75%（54dp → 13.5dp，约 40px），保留 28dp 透明触摸热区、左右贴边与上下拖动并记住位置。
-- 悬浮球图标由 `>_` 改为 Navi 的 N+A 字标（新增矢量 `ic_navi_mark.xml`，与 `src/renderer/logos/navi-mark.svg` 同路径），黑底白描边白字标。
+- `src/lib/attachments.js` 的 `buildAttachmentPayload` 在确认普通文件后再次核对 `stat.size` 是否超过 24MB，超限跳过并在附件提示中说明，覆盖预检查后文件体积增长的场景。
+- 文本与二进制分支改为最多读取文件前 256KB 再截断到单文件/总长上限，不再把整文件读入内存后才截断；被读取上限截断时提示文件较长已截断。
 
-## 二、点悬浮球改为底部悬浮输入框
+## 二、流式与非流式响应空闲超时
 
-- 从悬浮球进入时 `MainActivity` 使用透明窗口并缩到屏幕下方，背景透明、允许触摸穿透到上方区域；WebView 加载 `index.html?overlay=1`，只显示底部输入框和消息区，上方原屏幕保持可见。
-- 悬浮窗口高度按页面内容高度动态调整：输入框增高、消息区出现或设置面板展开时向上扩展。
-- 点悬浮框外区域、按返回键或回到桌面时收起为悬浮球；从应用图标进入仍为全屏对话页；从底部悬浮框打开设置并返回后保持底部悬浮输入框。
-- 新增 Android overlay 样式与 `navi-bridge.js` 的 overlay 模式切换，原生 `resizeWindow` 改为同步调整悬浮窗口高度。
+- `src/lib/openai.js` 的 `streamChat` 新增 `idleTimeoutMs`（默认 120 秒）：收到响应头后，SSE 每次 `reader.read()` 及非流式 `res.text()` 在超过该时长未返回数据时中止内部请求，抛出 `code = 'TIMEOUT'` 的明确超时错误并结束对话任务，不再无限占用 `activeJob`。
+- 空闲超时与用户主动取消区分：用户取消仍按“已停止本次回复”处理；每次收到数据会重新计时。
 
-## 三、版本、文档与构建
+## 三、启动器命名管道缓冲上限
 
-- 版本号 `1.3.3` → `1.3.4`，同步 `package.json`、`package-lock.json`、`android/app/build.gradle.kts`（versionCode 10304）；1.3.3 报告归档至 `docs/UPDATE_REPORT-1.3.3.md`。
-- 更新 README、README.en 的 Android 说明与新 APK 文件名 `Navi-1.3.4-android.apk`。
-- 在雷电模拟器 9（Android 9 / API 28）验证：全屏启动、返回键/Home 收起为迷你 Navi 悬浮球、点球显示底部悬浮输入框且上方原屏幕可见、点框外或返回键收起为悬浮球、从图标重新进入全屏、从悬浮输入框打开设置并返回、输入内容变化时窗口高度调整。雷电模拟器 9 的内置输入法无法弹出可见软键盘，软键盘与系统栏适配未实测；真机及其他模拟器的输入法、系统栏、录屏授权、无障碍、文件选择等仍未逐一验证。
+- `src/main.js` 的 `\\.\pipe\Navi-Tray-v1` 增加单行 256 字符与未换行缓冲 64KB 上限，超出即清空缓冲并断开该连接，避免异常客户端持续发送无换行字节导致内存增长。
+
+## 四、测试与 CI
+
+- 新增 `tests/desktop-hardening.test.js`（覆盖 SSE 半开空闲超时、正常 SSE、用户取消归类、非流式响应头后挂起、超限附件复核与长文本截断），并纳入 `npm test`。
+- 新增 `.github/workflows/windows.yml`，在 `windows-latest` 上执行 `npm ci` 与 `npm test`。
+- 版本号 `1.3.4` → `1.3.5`，更新 README 的 Windows 包名 `Navi-1.3.5-win32-x64.zip`，1.3.4 报告归档至 `docs/UPDATE_REPORT-1.3.4.md`。

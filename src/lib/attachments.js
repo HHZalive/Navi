@@ -7,6 +7,7 @@ const MAX_ATTACHMENTS = 8;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
 const MAX_TEXT_PER_FILE = 18000;
 const MAX_TEXT_TOTAL = 36000;
+const MAX_TEXT_READ_BYTES = 256 * 1024;
 const MAX_IMAGE_EDGE = 2000;
 const MAX_IMAGE_DATA_BYTES = 1900 * 1024;
 
@@ -211,6 +212,19 @@ function inspectFiles(rawPaths, nativeImage) {
   return { ok: true, attachments, errors };
 }
 
+function readTextPrefix(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const length = Math.min(size, MAX_TEXT_READ_BYTES);
+    const buf = Buffer.alloc(length);
+    const bytesRead = length > 0 ? fs.readSync(fd, buf, 0, length, 0) : 0;
+    return { buf: buf.subarray(0, bytesRead), partialRead: size > bytesRead };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function buildAttachmentPayload(rawPaths, options = {}) {
   const { nativeImage, ocrImage, maxTotalText = MAX_TEXT_TOTAL, sendImages = true } = options;
   const rawList = Array.isArray(rawPaths) ? rawPaths : [];
@@ -239,6 +253,10 @@ async function buildAttachmentPayload(rawPaths, options = {}) {
       continue;
     }
     if (!stat.isFile()) continue;
+    if (stat.size > MAX_FILE_BYTES) {
+      extraNote = extraNote || `发送时文件已超过 ${formatSize(MAX_FILE_BYTES)} 上限，已跳过：${name}`;
+      continue;
+    }
 
     if (IMAGE_EXTS.has(ext)) {
       const img = imageToDataUrl(filePath, nativeImage);
@@ -273,16 +291,19 @@ async function buildAttachmentPayload(rawPaths, options = {}) {
     }
 
     let buf;
-    try { buf = fs.readFileSync(filePath); } catch (_) { extraNote = extraNote || `无法读取文件：${name}`; continue; }
+    let partialRead = false;
+    try { ({ buf, partialRead } = readTextPrefix(filePath)); } catch (_) { extraNote = extraNote || `无法读取文件：${name}`; continue; }
     const textLike = TEXT_EXTS.has(ext) || !looksBinary(buf);
     if (textLike) {
       let text = decodeTextBuffer(buf).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       const totalChars = text.length;
-      let truncated = false;
+      let truncated = partialRead;
       if (text.length > MAX_TEXT_PER_FILE) { text = text.slice(0, MAX_TEXT_PER_FILE); truncated = true; }
       if (text.length > textBudget) { text = text.slice(0, Math.max(0, textBudget)); truncated = true; }
       textBudget = Math.max(0, textBudget - text.length);
-      const note = truncated ? `\n…（原文件 ${totalChars} 字，已按长度上限截断）` : '';
+      const note = truncated
+        ? (partialRead ? '\n…（文件较长，已按读取与长度上限截断）' : `\n…（原文件 ${totalChars} 字，已按长度上限截断）`)
+        : '';
       blocks.push(`[本地文件：${name}]\n路径：${filePath}\n类型：文本文件（${totalChars} 字）\n内容：\n${text}${note}\n[/本地文件]`);
       files.push({ name, path: filePath, kind: 'text', size: stat.size, chars: totalChars, summary: `${formatSize(stat.size)}`, ocrUsed: false });
       continue;
@@ -429,6 +450,7 @@ function listDirectoryNames(dir, limit = 80) {
 
 module.exports = {
   MAX_ATTACHMENTS,
+  MAX_FILE_BYTES,
   IMAGE_EXTS,
   TEXT_EXTS,
   normalizePathList,
