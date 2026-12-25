@@ -98,15 +98,12 @@ class NaviWebHost(
         webView.loadUrl("$ASSETS_ORIGIN/assets/web/$page$query")
     }
 
-    /**
-     * 悬浮输入框模式通过缩短窗口高度露出上方原屏幕；WebView 自身保持不透明黑底和默认硬件绘制。
-     * 透明 WebView 在滚动回看时不会清理旧像素，会把同一张输出卡片重复留在画面上。
-     */
-    fun setOpaqueBackground() {
+    /** 悬浮输入框模式使用透明 WebView 透出背后的原屏幕；保持默认硬件绘制。 */
+    fun setTransparentBackground(transparent: Boolean) {
         if (webView.layerType != View.LAYER_TYPE_NONE) {
             webView.setLayerType(View.LAYER_TYPE_NONE, null)
         }
-        webView.setBackgroundColor(Color.BLACK)
+        webView.setBackgroundColor(if (transparent) Color.TRANSPARENT else Color.BLACK)
     }
 
     fun destroy() {

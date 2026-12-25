@@ -1242,11 +1242,11 @@ html[data-platform="android"] .provider-permission::after {
   animation: none !important;
 }
 
-/* 悬浮输入框模式（点悬浮球进入）：窗口只占屏幕下方，面板用不透明黑底，上方原屏幕仍可见。 */
+/* 悬浮输入框模式（点悬浮球进入）：只占屏幕下方，背景透明，上方保留原屏幕可见。 */
 html[data-platform="android"][data-overlay="1"],
 html[data-platform="android"][data-overlay="1"] body {
   height: 100%;
-  background: #000;
+  background: transparent;
 }
 html[data-platform="android"][data-overlay="1"] body {
   display: flex;
@@ -1259,7 +1259,7 @@ html[data-platform="android"][data-overlay="1"] #stage {
   height: auto;
   flex: 0 0 auto;
   padding: 0 10px;
-  background: #000;
+  background: transparent;
 }
 html[data-platform="android"][data-overlay="1"] #feed.has-items {
   flex: 0 0 auto;
@@ -1268,6 +1268,11 @@ html[data-platform="android"][data-overlay="1"] #feed.has-items {
   margin-top: 8px;
   margin-bottom: 6px;
   padding: 2px 2px 2px 0;
+  will-change: scroll-position;
+  transform: translateZ(0);
+}
+html[data-platform="android"][data-overlay="1"] #stage {
+  transform: translateZ(0);
 }
 html[data-platform="android"][data-overlay="1"] .android-welcome {
   display: none;

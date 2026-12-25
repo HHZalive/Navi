@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 /**
  * Navi 主界面：WebView 加载 src/renderer/index.html（经 NaviWebHost 从 APK assets 提供）。
  * - 从应用图标启动：铺满全屏的对话页。
- * - 从悬浮球点击进入：窗口缩到屏幕下方、面板用黑底，只显示输入框和消息，上方仍能看到原屏幕。
+ * - 从悬浮球点击进入：窗口缩到屏幕下方、背景透明，只显示输入框和消息，上方仍能看到原屏幕。
  * 收起（底部收起按钮、返回键或回到桌面）后显示屏幕边缘悬浮球；底部悬浮输入框打开时，点击或滑动其他页面不会退出输入框。
  */
 class MainActivity : Activity() {
@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         overlayMode = intent?.getBooleanExtra(EXTRA_FROM_FLOATING_BALL, false) == true
         overlayContentHeightCss = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
             .getInt(KEY_OVERLAY_HEIGHT, DEFAULT_OVERLAY_HEIGHT_DP)
-        if (overlayMode) window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        if (overlayMode) window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         app = application as NaviApp
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
@@ -69,6 +69,10 @@ class MainActivity : Activity() {
             host.webView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        // 先按目标模式定好窗口位置、尺寸和透明背景，再把 WebView 挂上去，
+        // 防止悬浮窗口先以全屏尺寸创建、缩小时残留旧画面。
+        applyWindowMode()
+        applyTheme()
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(
@@ -83,8 +87,6 @@ class MainActivity : Activity() {
             if (overlayMode) v.post { if (overlayMode) updateOverlayWindowHeight() }
             WindowInsetsCompat.CONSUMED
         }
-        applyWindowMode()
-        applyTheme()
         host.load(overlayMode)
         root.postDelayed({ maybePromptOverlayPermission() }, 600)
     }
@@ -93,14 +95,14 @@ class MainActivity : Activity() {
     private fun applyWindowMode() {
         if (overlayMode) {
             try {
-                window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+                window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 // 只让窗口外的触摸透传给其他页面，不监听 ACTION_OUTSIDE，也不因触摸外部而收起。
                 window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 window.setGravity(Gravity.BOTTOM)
-                root.setBackgroundColor(Color.BLACK)
-                if (::host.isInitialized) host.setOpaqueBackground()
+                root.setBackgroundColor(Color.TRANSPARENT)
+                if (::host.isInitialized) host.setTransparentBackground(true)
                 updateOverlayWindowHeight()
             } catch (_: Exception) {
             }
@@ -121,7 +123,7 @@ class MainActivity : Activity() {
                 window.setGravity(Gravity.TOP or Gravity.START)
                 window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 root.setBackgroundColor(bg)
-                if (::host.isInitialized) host.setOpaqueBackground()
+                if (::host.isInitialized) host.setTransparentBackground(false)
             } catch (_: Exception) {
             }
         }
@@ -170,8 +172,8 @@ class MainActivity : Activity() {
 
     private fun applyTheme() {
         if (overlayMode) {
-            root.setBackgroundColor(Color.BLACK)
-            if (::host.isInitialized) host.setOpaqueBackground()
+            root.setBackgroundColor(Color.TRANSPARENT)
+            if (::host.isInitialized) host.setTransparentBackground(true)
             return
         }
         try {
@@ -216,7 +218,12 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val nextOverlay = intent.getBooleanExtra(EXTRA_FROM_FLOATING_BALL, false)
-        overlayMode = nextOverlay
+        // 全屏窗口和底部悬浮窗口尺寸差异很大；透明模式下直接缩小旧窗口会残留全屏时的画面，
+        // 所以切换模式时重建 Activity 和窗口，让新窗口从创建起就是目标尺寸。
+        if (overlayMode != nextOverlay) {
+            recreate()
+            return
+        }
         applyWindowMode()
         applyTheme()
     }
