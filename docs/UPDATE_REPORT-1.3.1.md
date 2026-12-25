@@ -19,5 +19,3 @@
 
 - 新增 Android 8.0 及以上版本的应用：WebView 复用现有界面，Kotlin 原生宿主实现配置与 API Key 加密、API / 本地模型请求、附件读取、按需读屏、ML Kit 本地 OCR、实验版无障碍界面操作与 `web_search`。
 - 首版只支持 API 与本地模型，不含网页账号额度；发布包为 `Navi-1.3.0-android.apk`，使用项目自签名证书，只通过 GitHub Releases 侧载。
-
-Linux 与 Android 仍为 1.3.0 发布包，未在 1.3.1 重打。
