@@ -21,9 +21,9 @@ android {
         applicationId = "com.navi.assistant"
         minSdk = 26
         targetSdk = 35
-        // 与根 package.json 的 1.3.7 同步：major*10000 + minor*100 + patch。
-        versionCode = 10307
-        versionName = "1.3.7"
+        // 与根 package.json 的 1.3.8 同步：major*10000 + minor*100 + patch。
+        versionCode = 10308
+        versionName = "1.3.8"
     }
 
     signingConfigs {

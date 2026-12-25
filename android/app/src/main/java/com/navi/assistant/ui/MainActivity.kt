@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 /**
  * Navi 主界面：WebView 加载 src/renderer/index.html（经 NaviWebHost 从 APK assets 提供）。
  * - 从应用图标启动：铺满全屏的对话页。
- * - 从悬浮球点击进入：窗口缩到屏幕下方、背景透明，只在底部显示输入框和消息，上方仍能看到原屏幕。
+ * - 从悬浮球点击进入：窗口缩到屏幕下方、面板用黑底，只显示输入框和消息，上方仍能看到原屏幕。
  * 收起（底部收起按钮、返回键或回到桌面）后显示屏幕边缘悬浮球；底部悬浮输入框打开时，点击或滑动其他页面不会退出输入框。
  */
 class MainActivity : Activity() {
@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         overlayMode = intent?.getBooleanExtra(EXTRA_FROM_FLOATING_BALL, false) == true
         overlayContentHeightCss = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
             .getInt(KEY_OVERLAY_HEIGHT, DEFAULT_OVERLAY_HEIGHT_DP)
-        if (overlayMode) window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        if (overlayMode) window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         app = application as NaviApp
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
@@ -93,14 +93,14 @@ class MainActivity : Activity() {
     private fun applyWindowMode() {
         if (overlayMode) {
             try {
-                window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 // 只让窗口外的触摸透传给其他页面，不监听 ACTION_OUTSIDE，也不因触摸外部而收起。
                 window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 window.setGravity(Gravity.BOTTOM)
-                root.setBackgroundColor(Color.TRANSPARENT)
-                if (::host.isInitialized) host.setTransparentBackground(true)
+                root.setBackgroundColor(Color.BLACK)
+                if (::host.isInitialized) host.setOpaqueBackground()
                 updateOverlayWindowHeight()
             } catch (_: Exception) {
             }
@@ -121,7 +121,7 @@ class MainActivity : Activity() {
                 window.setGravity(Gravity.TOP or Gravity.START)
                 window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 root.setBackgroundColor(bg)
-                if (::host.isInitialized) host.setTransparentBackground(false)
+                if (::host.isInitialized) host.setOpaqueBackground()
             } catch (_: Exception) {
             }
         }
@@ -170,8 +170,8 @@ class MainActivity : Activity() {
 
     private fun applyTheme() {
         if (overlayMode) {
-            root.setBackgroundColor(Color.TRANSPARENT)
-            if (::host.isInitialized) host.setTransparentBackground(true)
+            root.setBackgroundColor(Color.BLACK)
+            if (::host.isInitialized) host.setOpaqueBackground()
             return
         }
         try {
