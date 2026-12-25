@@ -120,10 +120,11 @@ let liveTimer = null;
 let livePayload = null;
 let trayHintShown = false;
 let lastAutomationExecutor = null;
-const MAX_AUTOMATION_STEPS = 24;
-const MAX_TOOL_CALLS = 60;
+const MAX_AUTOMATION_STEPS = 60;
+const MAX_TOOL_CALLS = 240;
 const MAX_DESKTOP_ACTIONS_PER_BATCH = 8;
 const DESKTOP_BATCH_BOUNDARY_TOOLS = new Set(['desktop_observe', 'desktop_screenshot', 'desktop_windows', 'desktop_launch', 'desktop_focus']);
+const REPLY_DISCIPLINE = '回复约束（每轮生效）：直接回答或直接执行，说完即止。无论对话已经进行多少轮，都不得在结尾追加“要我把这些答案填入当前页面吗？”“需要我……吗？”“要我帮你……吗？”“要我继续吗？”等反问、客套或下一步提议。用户已明确要求填写、点击、打开或操作时，直接调用工具完成，不先询问是否执行；只有付款、删除重要数据、发送重要消息等不可逆操作才在操作前确认。';
 const pendingWebImages = { gpt: [], gemini: [] };
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -842,6 +843,11 @@ function effectiveComputerControl(cfg) {
   return permissionForConfig(cfg).mode === 'full' && cfg.computerControl !== false;
 }
 
+function finishSystemPrompt(lines) {
+  lines.push(REPLY_DISCIPLINE);
+  return lines.join('\n');
+}
+
 function systemPromptFor(permission, basePrompt, screenContextEnabled = false, computerControlEnabled = false, source = {}) {
   const prompt = (typeof basePrompt === 'string' && basePrompt.trim()) ? basePrompt.trim() : SYSTEM_PROMPT;
   const lines = [prompt];
@@ -854,7 +860,7 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     lines.push('当前权限：仅限聊天。');
     lines.push('权限限制（优先级高于上面的基础提示词）：本轮只允许纯文字对话，不提供任何本地文件读取、屏幕读取、桌面自动化或工具调用能力。不要声称读取了当前屏幕、窗口、文件或文件夹，也不要输出工具调用；如果用户要求读文件、看屏幕、打开或操作电脑，请明确说明当前是“仅限聊天”权限，需要用户在设置中切换为“完全开放”或“限制区域”。');
     lines.push('直接依据对话文字回答；涉及最新信息或事实但无依据时只说明缺少哪些信息。');
-    return lines.join('\n');
+    return finishSystemPrompt(lines);
   }
 
   if (perm.mode === 'restricted') {
@@ -869,7 +875,7 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     lines.push('权限限制（优先级高于上面的基础提示词）：只允许读取、引用和分析上述文件夹及其子文件夹中的文件；不得访问或猜测该文件夹之外的任何本地文件、目录、桌面文件或其他磁盘内容。如果用户要求区域外的文件，直接说明当前是“限制区域”权限、只能访问该文件夹，请用户把文件放进该文件夹或切换为“完全开放”。');
     lines.push('当前权限下不会读取屏幕，也不能操作电脑、点击或控制其他软件；如果用户要求看屏幕或操作界面，请说明需要切换为“完全开放”权限。');
     lines.push('如果客户端随消息附带了 [本地文件] 内容或图片，它们都来自限制区域内，请直接据此回答，不要输出 <|DSML|>、tool_calls、glob 等假装调用工具的文本。');
-    return lines.join('\n');
+    return finishSystemPrompt(lines);
   }
 
   lines.push('当前权限：完全开放。');
@@ -882,7 +888,7 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     }
     lines.push('如果用户要求打开软件、点击按钮、填写表单、操作电脑或执行桌面任务，请明确说明当前是网页账号额度、只支持文字与读图 OCR 文字类工作，不支持操作电脑，建议切换到 API 或本地模型。');
     lines.push('客户端会把可读取的 [本地文件]、[本地图片]（含本地 OCR 文字）随消息发送；请直接据此回答，不要声称执行了点击、输入、保存等动作，也不要补充没有提供的图片细节。');
-    return lines.join('\n');
+    return finishSystemPrompt(lines);
   }
   if (screenContextEnabled) {
     lines.push('你可以读取用户发消息时最近使用的窗口和网页，以及覆盖所有显示器的完整屏幕截图：本轮已附带 [当前屏幕上下文]，其中包含覆盖所有显示器的完整虚拟桌面截图，可能另附当前窗口的放大截图，以及窗口标题、网址和文字层。读取页面文字、选项顺序、字母标号或小字时以截图画面（优先放大截图）为准；文字层可能漏项，不能因为文字层没有就否认画面内容。不要再调用 desktop_screenshot 或让用户重发网址、正文、截图。');
@@ -902,7 +908,7 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     lines.push('当前未开启“允许操作电脑”，你不能点击、输入或控制其他软件；用户要求操作界面时，请让他在设置或托盘菜单中开启“允许操作电脑”。');
   }
   lines.push('当用户拖入图片/文件，或在消息里提到桌面上的文件名时，客户端会把可读取的 [本地文件] 内容或图片随本条消息发送；图片类问题以实际附带的图片画面为主，[本地图片] 里的 OCR 文字只作辅助，OCR 漏字或错字不能覆盖画面本身；请直接根据这些内容回答，不要输出 <|DSML|>、tool_calls、glob 等假装调用工具的文本。');
-  return lines.join('\n');
+  return finishSystemPrompt(lines);
 }
 
 function searchDirsFor(permission) {
