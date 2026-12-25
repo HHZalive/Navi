@@ -93,8 +93,14 @@ class NaviWebHost(
         app.hub.register(bridge)
     }
 
-    fun load() {
-        webView.loadUrl("$ASSETS_ORIGIN/assets/web/$page")
+    fun load(overlayMode: Boolean = false) {
+        val query = if (overlayMode) "?overlay=1" else ""
+        webView.loadUrl("$ASSETS_ORIGIN/assets/web/$page$query")
+    }
+
+    /** 悬浮输入框模式下把 WebView 底色设为透明，避免盖住背后的原屏幕。 */
+    fun setTransparentBackground(transparent: Boolean) {
+        webView.setBackgroundColor(if (transparent) Color.TRANSPARENT else Color.BLACK)
     }
 
     fun destroy() {

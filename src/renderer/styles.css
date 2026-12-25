@@ -1233,3 +1233,38 @@ html[data-platform="android"] select {
   font-size: 16px;
 }
 html[data-platform="android"] .toast { max-width: calc(100% - 20px); }
+
+/* 悬浮输入框模式（点悬浮球进入）：只占屏幕下方，背景透明，上方保留原屏幕可见。 */
+html[data-platform="android"][data-overlay="1"],
+html[data-platform="android"][data-overlay="1"] body {
+  height: 100%;
+  background: transparent;
+}
+html[data-platform="android"][data-overlay="1"] body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+html[data-platform="android"][data-overlay="1"] #stage {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  background: transparent;
+}
+html[data-platform="android"][data-overlay="1"] #feed.has-items {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 220px;
+  margin-top: 8px;
+  margin-bottom: 6px;
+  padding: 2px 2px 2px 0;
+}
+html[data-platform="android"][data-overlay="1"] .android-welcome {
+  display: none;
+}
+html[data-platform="android"][data-overlay="1"] .composer,
+html[data-platform="android"][data-overlay="1"] .options-panel {
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85);
+}

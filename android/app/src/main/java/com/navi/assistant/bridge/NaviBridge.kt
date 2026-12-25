@@ -139,7 +139,11 @@ class NaviBridge(
                 }
                 true
             }
-            "resizeWindow" -> true
+            "resizeWindow" -> withContext(Dispatchers.Main.immediate) {
+                val height = args.optInt(0, 0)
+                if (height > 0) (app.currentActivity as? MainActivity)?.onContentHeightChanged(height)
+                true
+            }
             "hideToTray" -> withContext(Dispatchers.Main.immediate) { hideToTray() }
             "chooseDirectory" -> withContext(Dispatchers.Main.immediate) {
                 val act = app.currentActivity as? SettingsActivity

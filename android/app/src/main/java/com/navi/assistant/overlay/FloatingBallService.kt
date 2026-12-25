@@ -22,10 +22,11 @@ import com.navi.assistant.NaviNotifications
 import com.navi.assistant.R
 import com.navi.assistant.ui.MainActivity
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * 悬浮球前台服务：Navi 收起后（点收起按钮、按返回键或回到桌面）在屏幕边缘显示可拖动的圆形悬浮球，
- * 点击悬浮球把 MainActivity 带回前台并移除悬浮球。
+ * 点击悬浮球在主屏下方打开悬浮输入框并移除悬浮球。
  * 需要“显示在其他应用的上层”（SYSTEM_ALERT_WINDOW）权限；未授权时不会添加任何悬浮窗。
  */
 class FloatingBallService : Service() {
@@ -34,6 +35,8 @@ class FloatingBallService : Service() {
     private var ballParams: WindowManager.LayoutParams? = null
     private var density = 1f
     private var ballSize = 0
+    private var touchSize = 0
+    private var ballOffset = 0
     private var edgeMargin = 0
     private var touchSlop = 0
     private var downRawX = 0f
@@ -92,40 +95,47 @@ class FloatingBallService : Service() {
             return
         }
         val (screenW, screenH) = screenMetrics()
-        ballSize = dp(54)
+        // 半径缩小 75%：直径从 54dp 缩到 13.5dp；触摸区域保留 28dp 便于点按。
+        ballSize = (BASE_BALL_SIZE_DP * BALL_SCALE * density).roundToInt().coerceAtLeast(1)
+        touchSize = maxOf(ballSize, dp(MIN_TOUCH_DP))
+        ballOffset = (touchSize - ballSize) / 2
         edgeMargin = dp(8)
-        val view = FrameLayout(this)
+        val hit = FrameLayout(this)
+        val ball = FrameLayout(this)
+        val stroke = maxOf(1, (BASE_STROKE_DP * BALL_SCALE * density).roundToInt())
         val background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.BLACK)
-            setStroke(dp(2).coerceAtLeast(2), Color.WHITE)
+            setStroke(stroke, Color.WHITE)
         }
-        view.background = background
-        view.elevation = dp(6).toFloat()
-        view.contentDescription = getString(R.string.floating_ball_desc)
+        ball.background = background
+        ball.elevation = dp(2).toFloat()
         val icon = ImageView(this)
-        icon.setImageResource(R.drawable.ic_stat_navi)
+        icon.setImageResource(R.drawable.ic_navi_mark)
         icon.scaleType = ImageView.ScaleType.FIT_CENTER
-        view.addView(icon, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+        val iconSize = maxOf((BASE_ICON_DP * BALL_SCALE * density).roundToInt(), dp(8))
+        ball.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+        hit.addView(ball, FrameLayout.LayoutParams(ballSize, ballSize, Gravity.CENTER))
+        hit.contentDescription = getString(R.string.floating_ball_desc)
 
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val right = prefs.getBoolean(KEY_RIGHT, false)
         val savedY = prefs.getInt(KEY_Y, -1)
-        val defaultY = (screenH - ballSize) / 2
-        val y = if (savedY >= 0) savedY.coerceIn(0, maxOf(0, screenH - ballSize)) else defaultY
+        val defaultY = (screenH - touchSize) / 2
+        val y = if (savedY >= 0) savedY.coerceIn(0, maxOf(0, screenH - touchSize)) else defaultY
         val params = WindowManager.LayoutParams(
-            ballSize,
-            ballSize,
+            touchSize,
+            touchSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         )
         params.gravity = Gravity.TOP or Gravity.START
-        params.x = if (right) maxOf(0, screenW - ballSize - edgeMargin) else edgeMargin
+        params.x = edgeX(right, screenW)
         params.y = y
 
-        view.setOnClickListener { openNavi() }
-        view.setOnTouchListener { v, event ->
+        hit.setOnClickListener { openNavi() }
+        hit.setOnTouchListener { v, event ->
             val p = ballParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -142,8 +152,8 @@ class FloatingBallService : Service() {
                     if (!dragging && hypot(dx, dy) > touchSlop) dragging = true
                     if (dragging) {
                         val (w, h) = screenMetrics()
-                        p.x = (downParamX + dx.toInt()).coerceIn(0, maxOf(0, w - ballSize))
-                        p.y = (downParamY + dy.toInt()).coerceIn(0, maxOf(0, h - ballSize))
+                        p.x = (downParamX + dx.toInt()).coerceIn(0, maxOf(0, w - touchSize))
+                        p.y = (downParamY + dy.toInt()).coerceIn(0, maxOf(0, h - touchSize))
                         try {
                             windowManager.updateViewLayout(v, p)
                         } catch (_: Exception) {
@@ -168,19 +178,27 @@ class FloatingBallService : Service() {
             }
         }
         try {
-            windowManager.addView(view, params)
-            ballView = view
+            windowManager.addView(hit, params)
+            ballView = hit
             ballParams = params
         } catch (_: Exception) {
             stopSelf()
         }
     }
 
+    private fun edgeX(right: Boolean, screenW: Int): Int {
+        return if (right) {
+            maxOf(0, screenW - edgeMargin - ballSize - ballOffset)
+        } else {
+            maxOf(0, edgeMargin - ballOffset)
+        }
+    }
+
     private fun snapToEdge(params: WindowManager.LayoutParams) {
         val (screenW, screenH) = screenMetrics()
-        params.y = params.y.coerceIn(0, maxOf(0, screenH - ballSize))
-        val right = params.x + ballSize / 2 > screenW / 2
-        params.x = if (right) maxOf(0, screenW - ballSize - edgeMargin) else edgeMargin
+        params.y = params.y.coerceIn(0, maxOf(0, screenH - touchSize))
+        val right = params.x + touchSize / 2 > screenW / 2
+        params.x = edgeX(right, screenW)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(KEY_RIGHT, right)
             .putInt(KEY_Y, params.y)
@@ -233,6 +251,11 @@ class FloatingBallService : Service() {
         private const val PREFS = "navi_floating_ball"
         private const val KEY_RIGHT = "right"
         private const val KEY_Y = "y"
+        private const val BASE_BALL_SIZE_DP = 54f
+        private const val BASE_STROKE_DP = 2f
+        private const val BASE_ICON_DP = 28f
+        private const val BALL_SCALE = 0.25f
+        private const val MIN_TOUCH_DP = 28
 
         fun show(context: Context) {
             try {

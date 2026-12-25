@@ -15,6 +15,16 @@
   window.__naviFiles = window.__naviFiles || {};
   try { document.documentElement.setAttribute('data-platform', 'android'); } catch (_) { /* ignore */ }
 
+  // 从悬浮球进入时原生传入 ?overlay=1：页面背景透明，只保留底部输入框/消息，上方显示原屏幕。
+  function setOverlayMode(enabled) {
+    try {
+      if (enabled) document.documentElement.setAttribute('data-overlay', '1');
+      else document.documentElement.removeAttribute('data-overlay');
+    } catch (_) { /* ignore */ }
+  }
+  if (/[?&]overlay=1(?:&|$)/.test(window.location.search || '')) setOverlayMode(true);
+  window.__naviSetOverlayMode = setOverlayMode;
+
   // 原生文件选择器把选中的文件复制到应用私有目录后，用唯一显示名调用本函数登记“显示名 -> 沙盒路径”。
   window.__naviPicked = function (pairs) {
     if (!pairs || typeof pairs !== 'object') return;

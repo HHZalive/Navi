@@ -16,7 +16,7 @@
     <string name="floating_notification_title">Navi 悬浮球已开启</string>
     <string name="floating_notification_text">点击悬浮球或本通知回到对话</string>
     <string name="overlay_permission_title">开启悬浮球</string>
-    <string name="overlay_permission_message">收起 Navi 后会在桌面边缘显示悬浮球，点击悬浮球即可回到对话。请允许 Navi“显示在其他应用的上层”。</string>
+    <string name="overlay_permission_message">收起 Navi 后会在桌面边缘显示悬浮球，点击悬浮球即可在屏幕下方弹出输入框。请允许 Navi“显示在其他应用的上层”。</string>
     <string name="overlay_permission_go">去开启</string>
     <string name="overlay_permission_later">暂不</string>
     <string name="overlay_permission_enabled">悬浮窗权限已开启</string>

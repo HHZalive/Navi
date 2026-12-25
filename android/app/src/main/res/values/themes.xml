@@ -9,4 +9,12 @@
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+
+    <!-- 主界面使用：从悬浮球打开时把 Activity 窗口缩到屏幕底部并透明显示原屏幕；普通启动时仍铺满全屏。 -->
+    <style name="Theme.Navi.Translucent" parent="Theme.Navi">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@color/navi_boot_bg</item>
+        <item name="android:colorBackground">@color/navi_boot_bg</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>
