@@ -51,7 +51,7 @@ function main() {
   const text = `${JSON.stringify(build(), null, 2)}\n`;
   if (check) {
     let current = '';
-    try { current = fs.readFileSync(OUT, 'utf8'); } catch (_) { /* missing */ }
+    try { current = fs.readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n'); } catch (_) { /* missing */ }
     if (current !== text) {
       console.error('android catalog.json 与 src/lib 目录不一致，请运行: node scripts/gen-android-assets.js');
       process.exit(1);
