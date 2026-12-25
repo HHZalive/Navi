@@ -543,7 +543,18 @@ function testExternalLoginHelpers() {
     if (process.platform !== 'win32') fs.chmodSync(fakeExe, 0o755); // Linux 浏览器候选要求可执行权限
     const detected = findSupportedBrowser({ NAVI_EXTERNAL_BROWSER: fakeExe });
     check(detected && detected.path === fakeExe && (detected.name === '指定浏览器' || detected.name === '自定义浏览器'), '支持通过 NAVI_EXTERNAL_BROWSER 指定受支持浏览器路径');
-    check(findSupportedBrowser({ ProgramFiles: path.join(fakeDir, 'none1'), 'ProgramFiles(x86)': path.join(fakeDir, 'none2'), LOCALAPPDATA: path.join(fakeDir, 'none3') }) === null, '找不到 Chrome / Edge 时返回空，主进程会给出明确提示');
+    const missingBrowserEnv = {
+      ProgramFiles: path.join(fakeDir, 'none1'),
+      'ProgramFiles(x86)': path.join(fakeDir, 'none2'),
+      LOCALAPPDATA: path.join(fakeDir, 'none3'),
+    };
+    const noBrowser = process.platform === 'linux'
+      ? findSupportedBrowser({}, [
+        { path: path.join(fakeDir, 'missing-chrome'), name: 'Google Chrome' },
+        { path: path.join(fakeDir, 'missing-chromium'), name: 'Chromium' },
+      ])
+      : findSupportedBrowser(missingBrowserEnv);
+    check(noBrowser === null, '找不到 Chrome / Edge 时返回空，主进程会给出明确提示');
   } finally {
     fs.rmSync(fakeDir, { recursive: true, force: true });
   }

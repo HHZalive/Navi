@@ -50,7 +50,7 @@ function browserCandidates(env = process.env) {
   return list;
 }
 
-function findSupportedBrowser(env = process.env) {
+function findSupportedBrowser(env = process.env, candidates = browserCandidates(env)) {
   const isExecutable = (p) => {
     try {
       if (!p) return false;
@@ -62,7 +62,7 @@ function findSupportedBrowser(env = process.env) {
       return false;
     }
   };
-  for (const item of browserCandidates(env)) {
+  for (const item of candidates) {
     try {
       if (isExecutable(item.path)) return { path: item.path, name: item.name };
     } catch (_) { /* ignore */ }
