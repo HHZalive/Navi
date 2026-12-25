@@ -182,8 +182,8 @@ object OpenAiClient {
         return NaviException(message, "HTTP_$status")
     }
 
-    fun buildThinkingPayload(providerId: String, thinking: String, model: String = "", localOptions: JSONObject? = null): JSONObject {
-        val id = if (providerId == "llamacpp") "local" else providerId
+    fun buildThinkingPayload(providerId: String, thinking: String, model: String = ""): JSONObject {
+        val id = providerId
         val level = thinking
         val payload = JSONObject()
         if (level.isEmpty() || level == "auto") return payload
@@ -210,16 +210,6 @@ object OpenAiClient {
                         payload.put("thinking", JSONObject().put("type", "enabled"))
                         payload.put("reasoning_effort", effort)
                     }
-                }
-            }
-            "local" -> {
-                if (localOptions != null && localOptions.optBoolean("sendThinking", true).not()) return JSONObject()
-                if (level == "off") {
-                    payload.put("reasoning_effort", "none")
-                    payload.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
-                } else if (isLevel) {
-                    payload.put("reasoning_effort", level)
-                    payload.put("chat_template_kwargs", JSONObject().put("enable_thinking", true).put("thinking_budget", budget))
                 }
             }
             "zhipu" -> {
@@ -286,25 +276,6 @@ object OpenAiClient {
         }
     }
 
-    /** 输入必须已由 LocalOptions.normalize 归一化（engine/contextLength/maxTokens/temperature/topP/extraBody）。 */
-    fun buildLocalPayload(opts: JSONObject): JSONObject {
-        val payload = JSONObject()
-        if (opts.has("temperature") && !opts.isNull("temperature")) payload.put("temperature", opts.optDouble("temperature"))
-        if (opts.has("topP") && !opts.isNull("topP")) payload.put("top_p", opts.optDouble("topP"))
-        val maxTokens = opts.optInt("maxTokens", 0)
-        if (maxTokens > 0) payload.put("max_tokens", maxTokens)
-        val contextLength = opts.optInt("contextLength", 0)
-        if (opts.str("engine") == "ollama" && contextLength > 0) payload.put("options", JSONObject().put("num_ctx", contextLength))
-        val extra = opts.str("extraBody")
-        if (extra.isNotBlank()) {
-            try {
-                mergePlainObjects(payload, JSONObject(extra))
-            } catch (_: Exception) {
-            }
-        }
-        return payload
-    }
-
     fun estimateTokens(text: String): Int {
         if (text.isEmpty()) return 0
         var cjk = 0
@@ -367,7 +338,7 @@ object OpenAiClient {
                     is ConnectException -> "连接被拒绝"
                     else -> e.message?.take(120) ?: "网络错误"
                 }
-                NaviException("无法连接 $host（$reason）。请检查接口地址、网络，或确认本地 AI 服务已启动。", "NETWORK")
+                NaviException("无法连接 $host（$reason）。请检查网络和接口地址。", "NETWORK")
             }
         }
     }
@@ -389,7 +360,6 @@ object OpenAiClient {
         messages: JSONArray,
         thinking: String = "",
         providerId: String = "",
-        localOptions: JSONObject? = null,
         tools: JSONArray? = null,
         toolChoice: String = "auto",
         client: OkHttpClient = Net.client,
@@ -404,10 +374,7 @@ object OpenAiClient {
         body.put("model", model)
         body.put("messages", messages)
         body.put("stream", true)
-        mergePlainObjects(body, buildThinkingPayload(providerId, thinking, model, localOptions))
-        if (providerId == "local" || providerId == "llamacpp") {
-            if (localOptions != null) mergePlainObjects(body, buildLocalPayload(localOptions))
-        }
+        mergePlainObjects(body, buildThinkingPayload(providerId, thinking, model))
         if (hasTools) {
             body.put("tools", tools)
             if (toolChoice.isNotEmpty()) body.put("tool_choice", toolChoice)
@@ -600,11 +567,11 @@ object OpenAiClient {
         }
     }
 
-    fun testChat(baseUrl: String, model: String, apiKey: String = "", providerId: String = "", localOptions: JSONObject? = null): Pair<String, String> {
+    fun testChat(baseUrl: String, model: String, apiKey: String = "", providerId: String = ""): Pair<String, String> {
         val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "这是连接测试，请只回复：连接成功"))
         val result = streamChat(
             baseUrl = baseUrl, model = model, apiKey = apiKey, messages = messages,
-            thinking = "", providerId = providerId, localOptions = localOptions, client = Net.shortClient,
+            thinking = "", providerId = providerId, client = Net.shortClient,
         )
         return result.text.trim() to result.model
     }

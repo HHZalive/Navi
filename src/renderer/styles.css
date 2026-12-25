@@ -1233,6 +1233,14 @@ html[data-platform="android"] select {
   font-size: 16px;
 }
 html[data-platform="android"] .toast { max-width: calc(100% - 20px); }
+/* Android 版没有访问权限档位：彻底隐藏权限文字与闪烁光标。 */
+html[data-platform="android"] .provider-permission,
+html[data-platform="android"] .provider-permission::before,
+html[data-platform="android"] .provider-permission::after {
+  display: none !important;
+  content: none !important;
+  animation: none !important;
+}
 
 /* 悬浮输入框模式（点悬浮球进入）：只占屏幕下方，背景透明，上方保留原屏幕可见。 */
 html[data-platform="android"][data-overlay="1"],

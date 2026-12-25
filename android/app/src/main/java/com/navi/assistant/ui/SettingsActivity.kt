@@ -11,18 +11,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.navi.assistant.NaviApp
 import com.navi.assistant.util.str
-import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Navi 设置界面：WebView 加载 src/renderer/settings.html。
- * “选择文件夹”（限制区域）走系统 ACTION_OPEN_DOCUMENT_TREE 并持久化读权限；返回 URI 字符串给页面。
+ * Android 版不访问系统文件夹，不提供限制区域目录授权。
  */
 class SettingsActivity : Activity() {
     private lateinit var app: NaviApp
     private lateinit var host: NaviWebHost
     private lateinit var root: FrameLayout
     private var lastTheme: String = ""
-    private var dirDeferred: CompletableDeferred<String?>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,24 +67,6 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** 由 NaviBridge.chooseDirectory 调用：打开系统文件夹选择器并等待结果（取消返回 null）。 */
-    suspend fun chooseDirectory(): String? {
-        val deferred = CompletableDeferred<String?>()
-        dirDeferred?.complete(null)
-        dirDeferred = deferred
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        return try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQ_DIRECTORY)
-            deferred.await()
-        } catch (_: Exception) {
-            if (dirDeferred === deferred) dirDeferred = null
-            null
-        }
-    }
-
     override fun onResume() {
         super.onResume()
         app.attachActivity(this)
@@ -103,21 +83,6 @@ class SettingsActivity : Activity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQ_DIRECTORY) {
-            val deferred = dirDeferred
-            dirDeferred = null
-            if (resultCode == RESULT_OK && data?.data != null) {
-                val uri = data.data!!
-                try {
-                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } catch (_: Exception) {
-                }
-                deferred?.complete(uri.toString())
-            } else {
-                deferred?.complete(null)
-            }
-            return
-        }
         if (host.handleActivityResult(requestCode, resultCode, data)) return
         super.onActivityResult(requestCode, resultCode, data)
     }
@@ -128,13 +93,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
-        dirDeferred?.complete(null)
-        dirDeferred = null
         if (::host.isInitialized) host.destroy()
         super.onDestroy()
-    }
-
-    companion object {
-        const val REQ_DIRECTORY = 7004
     }
 }

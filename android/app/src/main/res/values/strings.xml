@@ -3,7 +3,7 @@
     <string name="app_name">Navi</string>
     <string name="settings_title">设置 · Navi</string>
     <string name="accessibility_service_label">Navi 界面操作（实验）</string>
-    <string name="accessibility_service_description">仅在你把“允许操作电脑”打开并发送需要操作界面的消息时，Navi 才会读取当前窗口的控件树并执行点击、输入、滚动、打开应用等动作。不会在后台读取键盘输入，也不会读取密码框内容。可在系统设置中随时关闭本服务。</string>
+    <string name="accessibility_service_description">仅在你打开“允许操作手机（实验功能）”并发送需要操作界面的消息时，Navi 才会读取当前屏幕的控件树并执行点击、输入、滚动、打开应用等动作。不会在后台读取键盘输入，也不会读取密码框内容。可在系统设置中随时关闭本服务。</string>
     <string name="screen_capture_channel_name">屏幕读取</string>
     <string name="screen_capture_channel_desc">仅在读取屏幕回答当前消息时显示</string>
     <string name="screen_capture_notification_title">Navi 正在读取屏幕</string>

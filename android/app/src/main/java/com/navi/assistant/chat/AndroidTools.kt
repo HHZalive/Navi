@@ -19,8 +19,8 @@ object AndroidTools {
         )
     }
 
-    /** 桌面界面操作工具仅在完全开放且开启“操作电脑”时允许；web_search 不受 computerControl 限制。 */
-    fun desktopAllowed(permission: String, computerControl: Boolean): Boolean = permission == "full" && computerControl
+    /** 界面操作工具只由 Android 实验功能里的“允许操作手机”开关控制；web_search 不受该开关限制。 */
+    fun desktopAllowed(computerControl: Boolean): Boolean = computerControl
 
     fun build(webSearchTool: JSONObject?, desktopAllowed: Boolean, automationAvailable: Boolean): JSONArray? {
         val list = ArrayList<JSONObject>()

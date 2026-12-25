@@ -39,7 +39,7 @@ jobs:
       NAVI_KEYSTORE_PASSWORD: ${{ secrets.NAVI_KEYSTORE_PASSWORD }}
       NAVI_KEY_ALIAS: ${{ secrets.NAVI_KEY_ALIAS }}
       NAVI_KEY_PASSWORD: ${{ secrets.NAVI_KEY_PASSWORD }}
-      NAVI_KEYSTORE_PATH: ${{ runner.temp }}/navi-release.jks
+      NAVI_KEYSTORE_PATH: ${{ github.workspace }}/navi-release.jks
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -106,53 +106,32 @@ class ConfigStore(
             p.put("model", defaults.str("model"))
             p.put("apiKeyEnc", "")
             p.put("thinking", "medium")
-            if (item.str("kind") != "web") p.put("systemPrompt", catalog.defaultSystemPrompt)
-            if (item.str("kind") == "local") {
-                p.put("localOptions", LocalOptions.normalize(null, catalog.localDefaultOptions, catalog.localEngineIds))
-            }
-            if (item.str("kind") == "web") {
-                p.put("webProvider", "deepseek")
-                p.put("webAuthEnc", "")
-                p.put("webAccounts", emptyWebAccounts())
-            }
+            p.put("systemPrompt", catalog.defaultSystemPrompt)
             providers.put(id, p)
         }
         return JSONObject().apply {
-            put("version", 5)
+            put("version", 6)
             put("provider", "deepseek")
             put("thinking", "medium")
             put("systemPrompt", catalog.defaultSystemPrompt)
-            put("permissionMode", "full")
-            put("allowedDirectory", "")
             put("theme", "cmd")
-            // Android 没有窗口置顶 / 开机自启托盘；保留字段以兼容配置结构，但始终为 false。
+            // Android 版只保留 API 来源，不包含权限档位、限制目录与桌面的窗口置顶 / 开机自启。
             put("alwaysOnTop", false)
             put("autoStart", false)
             put("screenContext", false)
             put("computerControl", true)
-            put("anchor", JSONObject.NULL)
             put("providers", providers)
         }
     }
 
-    private fun emptyWebAccounts(): JSONObject {
-        val accounts = JSONObject()
-        for (vendor in catalog.webVendors) {
-            accounts.put(vendor.str("id"), JSONObject().put("authEnc", ""))
-        }
-        return accounts
-    }
-
-    /** 与 store.js `_normalizeConfig` 对齐的最小必要迁移；不引入桌面版专属的 anchor/自启动状态。 */
+    /** Android 版只接受 API 来源：历史配置里的本地 / 网页 / 旧名一律回退到 DeepSeek，忽略已删除的权限字段。 */
     private fun normalizeConfig(loaded: JSONObject?): JSONObject {
         val def = defaultConfig()
         val src = loaded ?: return def
         val loadedVersion = src.optInt("version", 0)
         val out = def
         var provider = src.str("provider", "deepseek")
-        if (provider == "llamacpp") provider = "local"
         if (catalog.provider(provider) == null) provider = "deepseek"
-        if (catalog.isWeb(provider)) provider = "deepseek" // Android 首版不提供网页账号额度
         out.put("provider", provider)
 
         val thinking = src.str("thinking", "medium").takeIf { catalog.thinkingValid(it) } ?: "medium"
@@ -164,46 +143,29 @@ class ConfigStore(
         out.put("computerControl", src.optBoolean("computerControl", true))
         out.put("alwaysOnTop", false)
         out.put("autoStart", false)
-        val mode = src.str("permissionMode").takeIf { catalog.permissionValid(it) } ?: "full"
-        out.put("permissionMode", mode)
-        out.put("allowedDirectory", src.str("allowedDirectory").trim())
 
         val loadedProviders = src.objOrNull("providers") ?: JSONObject()
         val outProviders = out.getJSONObject("providers")
         for (item in catalog.providers) {
             val id = item.str("id")
-            val kind = item.str("kind")
-            val source = if (id == "local") {
-                loadedProviders.objOrNull("local") ?: loadedProviders.objOrNull("llamacpp")
-            } else {
-                loadedProviders.objOrNull(id)
-            } ?: continue
+            val source = loadedProviders.objOrNull(id) ?: continue
             val dst = outProviders.getJSONObject(id)
             val defaults = item.objOrNull("defaults") ?: JSONObject()
-            if (kind != "web") {
-                val baseUrl = source.str("baseUrl").trim()
-                dst.put("baseUrl", baseUrl.ifEmpty { defaults.str("baseUrl") })
-                var model = source.str("model").trim()
-                if (id == "deepseek" && model in LEGACY_DEEPSEEK_MODELS) model = defaults.str("model")
-                dst.put("model", model.ifEmpty { defaults.str("model") })
-                val enc = source.str("apiKeyEnc")
-                // 只接受本机 Keystore 密文（ks1:）；桌面版密文无法解密，直接丢弃而不是留一个假 hasKey。
-                dst.put("apiKeyEnc", if (enc.startsWith(AndroidKeyStoreCipher.PREFIX)) enc else "")
-                val pThinking = source.str("thinking").takeIf { catalog.thinkingValid(it) } ?: thinking
-                dst.put("thinking", pThinking)
-                dst.put("systemPrompt", normalizePrompt(source.str("systemPrompt", legacyPrompt), legacyPrompt))
-                if (kind == "local") {
-                    dst.put("localOptions", LocalOptions.normalize(source.objOrNull("localOptions"), catalog.localDefaultOptions, catalog.localEngineIds))
-                }
-            } else {
-                dst.put("model", defaults.str("model"))
-                dst.put("webProvider", source.str("webProvider", "deepseek"))
-                dst.put("webAccounts", emptyWebAccounts())
-            }
+            val baseUrl = source.str("baseUrl").trim()
+            dst.put("baseUrl", baseUrl.ifEmpty { defaults.str("baseUrl") })
+            var model = source.str("model").trim()
+            if (id == "deepseek" && model in LEGACY_DEEPSEEK_MODELS) model = defaults.str("model")
+            dst.put("model", model.ifEmpty { defaults.str("model") })
+            val enc = source.str("apiKeyEnc")
+            // 只接受本机 Keystore 密文（ks1:）；桌面版密文无法解密，直接丢弃而不是留一个假 hasKey。
+            dst.put("apiKeyEnc", if (enc.startsWith(AndroidKeyStoreCipher.PREFIX)) enc else "")
+            val pThinking = source.str("thinking").takeIf { catalog.thinkingValid(it) } ?: thinking
+            dst.put("thinking", pThinking)
+            dst.put("systemPrompt", normalizePrompt(source.str("systemPrompt", legacyPrompt), legacyPrompt))
         }
         val active = outProviders.getJSONObject(provider)
         out.put("thinking", active.str("thinking", "medium"))
-        if (!catalog.isWeb(provider)) out.put("systemPrompt", active.str("systemPrompt", legacyPrompt))
+        out.put("systemPrompt", active.str("systemPrompt", legacyPrompt))
         return out
     }
 
@@ -241,41 +203,23 @@ class ConfigStore(
         val providers = cfg.getJSONObject("providers")
         for (item in catalog.providers) {
             val id = item.str("id")
-            val kind = item.str("kind")
             val p = providers.optJSONObject(id) ?: continue
             val safe = JSONObject()
             safe.put("baseUrl", p.str("baseUrl"))
             safe.put("model", p.str("model"))
             safe.put("hasKey", p.str("apiKeyEnc").isNotEmpty())
             safe.put("thinking", p.str("thinking", "medium"))
-            if (kind != "web") safe.put("systemPrompt", p.str("systemPrompt", catalog.defaultSystemPrompt))
-            if (kind == "local") {
-                safe.put("localOptions", LocalOptions.normalize(p.objOrNull("localOptions"), catalog.localDefaultOptions, catalog.localEngineIds))
-            }
-            if (kind == "web") {
-                safe.put("hasKey", false)
-                val activeVendor = p.str("webProvider", "deepseek")
-                val accounts = JSONObject()
-                for (vendor in catalog.webVendors) accounts.put(vendor.str("id"), JSONObject().put("loggedIn", false))
-                safe.put("webProvider", activeVendor)
-                safe.put("web", JSONObject().apply {
-                    put("loggedIn", false)
-                    put("provider", activeVendor)
-                    put("accounts", accounts)
-                })
-            }
+            safe.put("systemPrompt", p.str("systemPrompt", catalog.defaultSystemPrompt))
             providersOut.put(id, safe)
         }
         val activeProvider = cfg.str("provider", "deepseek")
         val active = providers.optJSONObject(activeProvider) ?: JSONObject()
         return JSONObject().apply {
-            put("version", 5)
+            put("version", 6)
             put("provider", activeProvider)
             put("thinking", active.str("thinking", cfg.str("thinking", "medium")))
-            put("systemPrompt", if (catalog.isWeb(activeProvider)) catalog.defaultSystemPrompt else active.str("systemPrompt", cfg.str("systemPrompt", catalog.defaultSystemPrompt)))
+            put("systemPrompt", active.str("systemPrompt", cfg.str("systemPrompt", catalog.defaultSystemPrompt)))
             put("defaultSystemPrompt", catalog.defaultSystemPrompt)
-            put("permissionMode", cfg.str("permissionMode", "full"))
-            put("allowedDirectory", cfg.str("allowedDirectory"))
             put("theme", if (cfg.str("theme") in THEMES) cfg.str("theme") else "cmd")
             put("alwaysOnTop", false)
             put("autoStart", false)
@@ -294,8 +238,7 @@ class ConfigStore(
             val next = cfg.deepCopy()
             if (draft.has("provider")) {
                 val provider = draft.str("provider")
-                if (catalog.provider(provider) == null) return err("未知的 AI 来源。")
-                if (catalog.isWeb(provider)) return err("Android 首版暂不支持网页账号额度，请改用 API 或本地模型。")
+                if (catalog.provider(provider) == null) return err("Android 版仅支持 API 来源。")
                 next.put("provider", provider)
             }
             var topThinking: String? = null
@@ -317,38 +260,18 @@ class ConfigStore(
                 if (theme !in THEMES) return err("未知的外观主题。")
                 next.put("theme", theme)
             }
-            // Android 忽略 alwaysOnTop / autoStart（无此能力），保持 false。
+            // Android 忽略权限档位、限制目录与桌面专属项（窗口置顶 / 开机自启）。
             next.put("alwaysOnTop", false)
             next.put("autoStart", false)
             if (draft.has("screenContext")) next.put("screenContext", draft.optBoolean("screenContext", false))
             if (draft.has("computerControl")) next.put("computerControl", draft.optBoolean("computerControl", true))
-            if (draft.has("permissionMode")) {
-                val mode = draft.str("permissionMode")
-                if (!catalog.permissionValid(mode)) return err("未知的权限选项。")
-                next.put("permissionMode", mode)
-            }
-            if (draft.has("allowedDirectory")) {
-                val raw = draft.opt("allowedDirectory")
-                if (raw !is String) return err("限制区域路径无效。")
-                next.put("allowedDirectory", raw.trim())
-            }
-            if (next.str("permissionMode") == "restricted") {
-                val dir = next.str("allowedDirectory")
-                if (dir.isEmpty()) return err("选择“限制区域”时需要先指定一个文件夹。")
-                if (!isAllowedDirectoryValid(dir)) return err("限制区域的文件夹不存在或授权已失效：$dir")
-            }
 
             val incomingProviders = draft.objOrNull("providers") ?: JSONObject()
             val nextProviders = next.getJSONObject("providers")
             for (item in catalog.providers) {
                 val id = item.str("id")
-                val kind = item.str("kind")
                 val src = incomingProviders.objOrNull(id)
                 val dst = nextProviders.getJSONObject(id)
-                if (kind == "web") {
-                    // Android 不保存网页账号登录状态，只保留目录结构。
-                    continue
-                }
                 if (src != null) {
                     if (src.has("baseUrl") && !src.isNull("baseUrl")) {
                         val baseUrl = src.str("baseUrl").trim().trimEnd('/')
@@ -358,11 +281,6 @@ class ConfigStore(
                         dst.put("baseUrl", baseUrl)
                     }
                     if (src.has("model") && !src.isNull("model")) dst.put("model", src.str("model").trim())
-                    if (kind == "local" && src.has("localOptions") && !src.isNull("localOptions")) {
-                        val lo = src.objOrNull("localOptions")
-                        LocalOptions.validate(lo, catalog.localEngineIds)?.let { return err("本地模型：$it") }
-                        dst.put("localOptions", LocalOptions.normalize(lo, catalog.localDefaultOptions, catalog.localEngineIds))
-                    }
                     val keyRaw = src.opt("apiKey")
                     if (keyRaw is String && keyRaw.trim().isNotEmpty()) {
                         dst.put("apiKeyEnc", cipher.encrypt(keyRaw.trim()))
@@ -412,7 +330,7 @@ class ConfigStore(
         }
     }
 
-    /** 主界面胶囊里的快速切换（思考强度 / 权限 / 模型 / 操作电脑）。 */
+    /** 主界面胶囊里的快速切换（思考强度 / 模型 / 允许操作手机）。 */
     fun updateQuickOptions(draft: JSONObject?): JSONObject {
         if (draft == null) return err("选项无效。")
         synchronized(lock) {
@@ -425,16 +343,6 @@ class ConfigStore(
                 provider.put("thinking", t)
                 next.put("thinking", t)
             }
-            if (draft.has("permissionMode") && !draft.isNull("permissionMode")) {
-                val mode = draft.str("permissionMode")
-                if (!catalog.permissionValid(mode)) return err("未知的权限选项。")
-                if (mode == "restricted") {
-                    val dir = next.str("allowedDirectory")
-                    if (dir.isEmpty()) return err("限制区域还没有选择文件夹，请先到设置中选择。")
-                    if (!isAllowedDirectoryValid(dir)) return err("限制区域的文件夹不存在或授权已失效：$dir")
-                }
-                next.put("permissionMode", mode)
-            }
             if (draft.has("model") && !draft.isNull("model")) {
                 val model = draft.str("model").trim()
                 if (model.isEmpty()) return err("模型名称不能为空。")
@@ -443,29 +351,12 @@ class ConfigStore(
             }
             if (draft.has("computerControl") && !draft.isNull("computerControl")) {
                 val raw = draft.opt("computerControl")
-                if (raw !is Boolean) return err("操作电脑开关无效。")
+                if (raw !is Boolean) return err("操作手机开关无效。")
                 next.put("computerControl", raw)
             }
             cfg = next
             saveConfigLocked()
             return JSONObject().put("ok", true).put("settings", safeSettingsLocked())
-        }
-    }
-
-    fun setScreenContext(enabled: Boolean) {
-        synchronized(lock) {
-            cfg.put("screenContext", enabled)
-            saveConfigLocked()
-        }
-    }
-
-    private fun isAllowedDirectoryValid(dir: String): Boolean {
-        // Android：限制区域保存 SAF 目录树 URI（content://...），或其持久化授权仍存在。
-        if (dir.startsWith("content://")) return true
-        return try {
-            File(dir).isDirectory
-        } catch (_: Exception) {
-            false
         }
     }
 

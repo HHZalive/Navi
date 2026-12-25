@@ -98,9 +98,17 @@ class NaviWebHost(
         webView.loadUrl("$ASSETS_ORIGIN/assets/web/$page$query")
     }
 
-    /** 悬浮输入框模式下把 WebView 底色设为透明，避免盖住背后的原屏幕。 */
+    /**
+     * 悬浮输入框模式下把 WebView 底色设为透明，避免盖住背后的原屏幕。
+     * 透明 WebView 叠加硬件加速在局部滚动时容易出现残影/把同一张输出卡片重复绘制，透明模式改用软件绘制确保整块重绘。
+     */
     fun setTransparentBackground(transparent: Boolean) {
         webView.setBackgroundColor(if (transparent) Color.TRANSPARENT else Color.BLACK)
+        if (transparent) {
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        } else if (webView.layerType != View.LAYER_TYPE_NONE) {
+            webView.setLayerType(View.LAYER_TYPE_NONE, null)
+        }
     }
 
     fun destroy() {
@@ -126,17 +134,6 @@ class NaviWebHost(
         } catch (_: Exception) {
         }
         val cfg = app.store.config()
-        val permission = cfg.str("permissionMode", "full")
-        if (permission == "chat") {
-            callback.onReceiveValue(null)
-            Toast.makeText(app, "当前权限为“仅限聊天”，不能发送图片或文件。", Toast.LENGTH_SHORT).show()
-            return true
-        }
-        if (permission == "restricted" && cfg.str("allowedDirectory").isEmpty()) {
-            callback.onReceiveValue(null)
-            Toast.makeText(app, "限制区域还没有选择文件夹，请先到设置中选择。", Toast.LENGTH_SHORT).show()
-            return true
-        }
         filePathCallback = callback
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -165,13 +162,6 @@ class NaviWebHost(
             cb.onReceiveValue(null)
             return true
         }
-        val cfg = app.store.config()
-        val permission = cfg.str("permissionMode", "full")
-        val allowed = cfg.str("allowedDirectory")
-        if (permission == "chat") {
-            cb.onReceiveValue(null)
-            return true
-        }
         val uris = ArrayList<Uri>()
         val clip = data.clipData
         if (clip != null) {
@@ -191,11 +181,7 @@ class NaviWebHost(
             val failures = ArrayList<String>()
             withContext(Dispatchers.IO) {
                 for (uri in uris.distinct()) {
-                    if (permission == "restricted" && !AttachmentHandler.isUriUnderTree(uri, allowed)) {
-                        failures.add("所选文件不在已授权的文件夹内")
-                        continue
-                    }
-                    val out = app.attachments.importUri(app.contentResolver, uri, if (permission == "restricted") allowed else null)
+                    val out = app.attachments.importUri(app.contentResolver, uri)
                     if (out.path != null) {
                         val file = File(out.path)
                         pairs.put(JSONObject().put("name", file.name).put("path", out.path))

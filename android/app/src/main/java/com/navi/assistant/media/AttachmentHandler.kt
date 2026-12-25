@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.navi.assistant.ocr.OcrEngine
 import com.navi.assistant.util.str
@@ -90,7 +89,7 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
     private val lock = Any()
     private var index: JSONObject = JSONObject()
 
-    private data class Entry(val path: String, val restricted: Boolean, val tree: String, val addedAt: Long)
+    private data class Entry(val path: String, val addedAt: Long)
 
     fun init() {
         pickedRoot.mkdirs()
@@ -104,14 +103,11 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
     /* ----------------------------- 选中文件导入 ----------------------------- */
 
     /**
-     * 把 SAF 返回的 content:// 复制到应用私有沙盒，返回可直接交给附件处理器的虚拟路径。
-     * restrictedTree 非空表示当前权限为“限制区域”，只接受该目录树下的文件。
+     * 把 SAF 返回的 content:// 复制到应用私有沙盒，返回可直接交给附件处理器的沙盒路径。
+     * Android 版不访问系统文件目录，只处理用户通过系统文件选择器单次选中的文件。
      */
-    fun importUri(resolver: ContentResolver, uri: Uri, restrictedTree: String?): ImportOutcome {
+    fun importUri(resolver: ContentResolver, uri: Uri): ImportOutcome {
         return try {
-            if (restrictedTree != null && !isUriUnderTree(uri, restrictedTree)) {
-                return ImportOutcome(error = "“限制区域”权限下只能选择已授权文件夹里的文件。")
-            }
             var displayName = ""
             var declaredSize = -1L
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
@@ -153,8 +149,6 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
             }
             val canonical = dest.canonicalPath
             val entry = JSONObject()
-            entry.put("restricted", restrictedTree != null)
-            entry.put("tree", restrictedTree ?: "")
             entry.put("name", safeName)
             entry.put("addedAt", System.currentTimeMillis())
             synchronized(lock) {
@@ -211,10 +205,10 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
     /* ----------------------------- 权限校验 ----------------------------- */
 
     /**
-     * 返回 null 表示允许读取；否则返回给用户看的拒绝原因。原生层强制：与权限三档和限制区域目录绑定。
+     * 返回 null 表示允许读取；否则返回给用户看的拒绝原因。
+     * Android 版只允许读取通过系统文件选择器导入应用沙盒的附件，不访问系统文件与路径。
      */
-    fun checkReadable(path: String, permissionMode: String, allowedDirectory: String): String? {
-        if (permissionMode == "chat") return "当前权限为“仅限聊天”，不能读取文件。"
+    fun checkReadable(path: String): String? {
         val canonical = try {
             File(path).canonicalPath
         } catch (_: Exception) {
@@ -226,24 +220,14 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
         if (!f.exists() || !f.isFile) return "文件不存在或已过期，请重新选择。"
         val entry = synchronized(lock) { index.optJSONObject(canonical) }
         if (entry == null) return "文件已过期或被清理，请重新选择。"
-        if (permissionMode == "restricted") {
-            if (!entry.optBoolean("restricted", false) || entry.str("tree") != allowedDirectory) {
-                return "“限制区域”权限下只能读取从已授权文件夹里选中的文件。"
-            }
-        }
         return null
     }
 
     /* ----------------------------- 附件检查（给前端） ----------------------------- */
 
-    fun inspect(paths: List<String>, permissionMode: String, allowedDirectory: String): JSONObject {
+    fun inspect(paths: List<String>): JSONObject {
         val attachments = JSONArray()
         val errors = JSONArray()
-        if (permissionMode == "chat") {
-            val msg = "当前权限为“仅限聊天”，不能读取文件，请先在设置中放开权限。"
-            errors.put(msg)
-            return JSONObject().put("ok", false).put("error", msg).put("attachments", attachments).put("errors", errors)
-        }
         val seen = HashSet<String>()
         for (raw in paths) {
             if (attachments.length() >= MAX_FILES) {
@@ -252,7 +236,7 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
             }
             val path = raw.trim()
             if (path.isEmpty()) continue
-            val deny = checkReadable(path, permissionMode, allowedDirectory)
+            val deny = checkReadable(path)
             if (deny != null) {
                 errors.put(deny)
                 continue
@@ -315,7 +299,7 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
 
     /* ----------------------------- 发送给模型 ----------------------------- */
 
-    suspend fun buildPayload(paths: List<String>, permissionMode: String, allowedDirectory: String): AttachmentPayload =
+    suspend fun buildPayload(paths: List<String>): AttachmentPayload =
         withContext(Dispatchers.IO) {
             val filesMeta = JSONArray()
             val blocks = ArrayList<String>()
@@ -329,7 +313,7 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
                     break
                 }
                 val path = raw.trim()
-                val deny = checkReadable(path, permissionMode, allowedDirectory)
+                val deny = checkReadable(path)
                 if (deny != null) {
                     errors.add(deny)
                     continue
@@ -370,7 +354,7 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
                         }
                         val clipped = clipBlock(text, minOf(textBudget, MAX_TEXT_PER_FILE + 200))
                         val body = buildString {
-                            append("[本地文件]\n文件名：").append(name).append('\n')
+                            append("[附件]\n文件名：").append(name).append('\n')
                             append("类型：文本（").append(text.length).append(" 字").append(if (truncated) "，已截断" else "").append("）\n")
                             append("内容：\n").append(clipped.text)
                         }
@@ -378,12 +362,12 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
                             blocks.add(body)
                             textBudget -= clipped.used
                         } else {
-                            blocks.add("[本地文件]\n文件名：$name\n（已达到本轮 $MAX_TOTAL_TEXT 字的文本上限，未包含该文件内容。）")
+                            blocks.add("[附件]\n文件名：$name\n（已达到本轮 $MAX_TOTAL_TEXT 字的文本上限，未包含该文件内容。）")
                         }
                         meta.put("chars", text.length)
                     } else {
                         meta.put("kind", "binary")
-                        val block = "[本地文件]\n文件名：$name\n类型：二进制文件（${ext.ifEmpty { "未知类型" }}，${formatSize(file.length())}）\n说明：Android 首版暂不支持解析此类型的二进制内容，只能确认文件存在与大小。"
+                        val block = "[附件]\n文件名：$name\n类型：二进制文件（${ext.ifEmpty { "未知类型" }}，${formatSize(file.length())}）\n说明：Android 版暂不支持解析此类型的二进制内容，只能确认文件存在与大小。"
                         if (textBudget > 0 && block.length <= textBudget) {
                             blocks.add(block)
                             textBudget -= block.length
@@ -603,26 +587,6 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
             bytes >= 1024 * 1024 -> String.format("%.1fMB", bytes / 1024.0 / 1024.0)
             bytes >= 1024 -> String.format("%.1fKB", bytes / 1024.0)
             else -> "${bytes}B"
-        }
-
-        /** SAF 目录树包含判断：文档 URI 的 documentId 等于树根 id，或以“树根 id + 分隔符”开头。 */
-        fun isUriUnderTree(uri: Uri, treeUriString: String): Boolean {
-            return try {
-                val treeUri = Uri.parse(treeUriString)
-                val treeId = DocumentsContract.getTreeDocumentId(treeUri)
-                val docId = DocumentsContract.getDocumentId(uri)
-                isDocumentIdUnderTree(treeId, docId)
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        /** 纯字符串判断文档是否在 SAF 目录树下：兼容卷根目录（treeId 以冒号结尾，如 primary:）与普通子目录边界。 */
-        fun isDocumentIdUnderTree(treeId: String, docId: String): Boolean {
-            if (treeId.isEmpty() || docId.isEmpty()) return false
-            if (treeId.endsWith(":")) return docId.startsWith(treeId) && docId.length > treeId.length
-            val base = treeId.trimEnd('/')
-            return docId == base || docId.startsWith("$base/")
         }
     }
 }

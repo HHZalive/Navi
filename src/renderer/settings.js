@@ -478,23 +478,6 @@
     els.webLoginBtn.disabled = Boolean(state.webLoginBusy);
     els.webLogoutBtn.hidden = !loggedIn;
     els.webLogoutBtn.disabled = Boolean(state.webLoginBusy);
-    if (IS_ANDROID) {
-      els.webStatusText.textContent = 'Android 首版暂不支持网页账号额度';
-      els.webStatusText.className = '';
-      els.webStatusDot.className = 'web-dot';
-      els.webLoginBtn.textContent = '暂不支持';
-      els.webLoginBtn.disabled = true;
-      els.webLogoutBtn.hidden = true;
-      var note = $('androidWebNote');
-      if (!note) {
-        note = document.createElement('div');
-        note.id = 'androidWebNote';
-        note.className = 'field-hint';
-        els.webPanel.insertBefore(note, els.webPanel.firstChild);
-      }
-      note.textContent = 'Android 版不含网页账号额度：网页登录依赖桌面窗口与浏览器会话。请在“API”或“本地”分类中选择来源。';
-      note.hidden = false;
-    }
   }
 
   function ensureAndroidCleartextHint() {
@@ -531,6 +514,12 @@
   // Android 端设置项映射：隐藏不可用的桌面项，改写为 Android 实际行为说明（桌面版直接返回，不改动 DOM）。
   function applyAndroidUi() {
     if (!IS_ANDROID) return;
+    // Android 版只保留 API 来源，不显示“本地 / 网页反代”分类，也不提供访问权限档位与限制目录。
+    if (els.providerTabs) els.providerTabs.hidden = true;
+    if (els.permissionSection) els.permissionSection.hidden = true;
+    state.providerCategory = 'api';
+    if (els.thinkingHint) els.thinkingHint.textContent = '只对当前 API 来源生效。';
+    if (els.quitBtn) els.quitBtn.title = '退出 Navi 并停止后台服务';
     [els.alwaysOnTop, els.autoStart].forEach(function (input) {
       if (!input) return;
       var row = input.closest ? input.closest('.switch-row') : null;
@@ -541,11 +530,31 @@
       if (next && next.classList && next.classList.contains('divider')) next.hidden = true;
       row.hidden = true;
     });
+    var behaviorSection = els.screenContext && els.screenContext.closest ? els.screenContext.closest('.section') : null;
+    var behaviorHeading = behaviorSection && behaviorSection.querySelector ? behaviorSection.querySelector('.section-head h2') : null;
+    if (behaviorHeading) behaviorHeading.textContent = '屏幕读取';
     var screenRow = els.screenContext && els.screenContext.closest ? els.screenContext.closest('.switch-row') : null;
-    setAndroidSwitchDesc(screenRow, '开启后每条消息自动弹出录屏授权，并附主屏截图与 OCR 文字；只捕获主屏，多屏设备会在上下文里如实注明未捕获的屏幕。仅“完全开放”可用。');
+    if (screenRow) {
+      var screenStrong = screenRow.querySelector('strong');
+      if (screenStrong) screenStrong.textContent = '自动读取屏幕';
+    }
+    setAndroidSwitchDesc(screenRow, '关闭时仅在消息明确要求查看屏幕时才读取；每次读取都会弹出系统录屏授权，只捕获主屏。');
     var controlRow = els.computerControl && els.computerControl.closest ? els.computerControl.closest('.switch-row') : null;
-    setAndroidSwitchDesc(controlRow, '实验功能：需在系统设置中开启“Navi 界面操作”无障碍服务。开启后可按界面元素点击、填写、滚动、打开应用；仅“完全开放”可用，且只在消息需要操作界面时生效。');
     var androidPanel = $('androidPanel');
+    if (controlRow && androidPanel && controlRow.parentNode !== androidPanel) {
+      // 操作手机只由“允许操作手机（实验功能）”开关决定，把它移入 Android 实验功能卡片。
+      var strong = controlRow.querySelector('strong');
+      if (strong) strong.textContent = '允许操作手机（实验功能）';
+      setAndroidSwitchDesc(controlRow, '打开后可观察、点击、填写、滚动与打开应用；需同时开启下方无障碍服务。关闭后不声明任何界面操作工具。');
+      var prev = controlRow.previousElementSibling;
+      var next = controlRow.nextElementSibling;
+      if (prev && prev.classList && prev.classList.contains('divider')) prev.hidden = true;
+      if (next && next.classList && next.classList.contains('divider')) next.hidden = true;
+      var divider = document.createElement('div');
+      divider.className = 'divider';
+      androidPanel.insertBefore(controlRow, androidPanel.firstChild);
+      androidPanel.insertBefore(divider, controlRow.nextSibling);
+    }
     if (androidPanel) androidPanel.hidden = false;
     renderAndroidPanel();
     updateAndroidCleartextHint();
@@ -561,8 +570,8 @@
       return;
     }
     status.textContent = android.accessibilityEnabled
-      ? 'Navi 界面操作（无障碍服务）：已开启。可以在“完全开放”权限且“允许操作电脑”打开时操作界面，用完可在系统设置中关闭。'
-      : 'Navi 界面操作（无障碍服务）：未开启。开启系统设置中的“Navi 界面操作（实验）”后，才能观察、点击、填写、滚动与打开应用；不使用无障碍时不会声明任何 desktop_* 工具。';
+      ? '无障碍服务：已开启。打开上方“允许操作手机（实验功能）”后，Navi 可观察、点击、填写、滚动与打开应用。'
+      : '无障碍服务：未开启。请先打开系统无障碍设置开启“Navi 界面操作（实验）”，再打开上方“允许操作手机（实验功能）”。';
   }
 
   function renderSourceOptionSections(isWeb) {
@@ -581,7 +590,9 @@
       ? d.systemPrompt
       : ((state.settings && state.settings.defaultSystemPrompt) || '');
     if (els.systemPromptHint) {
-      els.systemPromptHint.textContent = '修改后点击“保存并应用”生效；权限范围会自动追加在提示词后。';
+      els.systemPromptHint.textContent = IS_ANDROID
+        ? '修改后点击“保存并应用”生效；Android 运行说明会自动追加在提示词后。'
+        : '修改后点击“保存并应用”生效；权限范围会自动追加在提示词后。';
     }
   }
 
@@ -637,6 +648,7 @@
   }
 
   function renderPermissionOptions() {
+    if (IS_ANDROID) return;
     var list = permissionList();
     var current = state.permissionMode || 'full';
     els.permissionGrid.innerHTML = list.map(function (item) {
@@ -656,18 +668,6 @@
     var controlRow = els.computerControl.closest ? els.computerControl.closest('.switch-row') : null;
     if (screenRow) screenRow.classList.toggle('disabled', !full);
     if (controlRow) controlRow.classList.toggle('disabled', !full);
-    if (IS_ANDROID) {
-      els.allowedDirectory.readOnly = true;
-      els.allowedDirectory.placeholder = '点击“选择文件夹”授权一个目录';
-      els.allowedDirectoryHint.textContent = 'Android 使用系统文件选择器（SAF）授权一个目录；只有从该目录里选中的文件才能被读取，其他位置不可访问。';
-      if (current === 'restricted') {
-        els.permissionHint.textContent = '限制区域：仅能读取从已授权目录中选择的文件；不读屏、不操作界面。';
-      } else if (current === 'chat') {
-        els.permissionHint.textContent = '仅限聊天：仅文字对话；不读取文件、屏幕，不操作界面，也不能添加附件。';
-      } else {
-        els.permissionHint.textContent = '完全开放：可读取你通过系统选择器选中的文件、按需录屏读屏（每次弹窗授权），并可在开启无障碍服务后操作界面。';
-      }
-    }
   }
 
   function validatePermissionDraft() {
@@ -711,7 +711,7 @@
     els.screenContext.checked = state.settings ? state.settings.screenContext === true : false;
     els.computerControl.checked = state.settings ? state.settings.computerControl !== false : true;
     els.autoStart.checked = state.settings ? state.settings.autoStart === true : false;
-    renderPermissionOptions();
+    if (!IS_ANDROID) renderPermissionOptions();
     applyAndroidUi();
   }
 
@@ -721,7 +721,7 @@
     state.currentProvider = settings.provider || 'deepseek';
     state.savedProvider = settings.provider || 'deepseek';
     state.savedWebVendor = webProviderFromSettings(settings, 'web') || 'deepseek';
-    state.providerCategory = categoryOf(catalogItem(state.currentProvider));
+    state.providerCategory = IS_ANDROID ? 'api' : categoryOf(catalogItem(state.currentProvider));
     if (state.providerCategory === 'api') {
       state.lastApiProvider = state.currentProvider;
     } else if (!state.lastApiProvider || categoryOf(catalogItem(state.lastApiProvider)) !== 'api') {
@@ -749,8 +749,8 @@
     state.webAuth = (settings.providers && settings.providers.web && settings.providers.web.web)
       || { loggedIn: false, provider: 'deepseek', accounts: {} };
     state.models = {};
-    state.permissionMode = settings.permissionMode || 'full';
-    state.allowedDirectory = typeof settings.allowedDirectory === 'string' ? settings.allowedDirectory : '';
+    state.permissionMode = IS_ANDROID ? 'full' : (settings.permissionMode || 'full');
+    state.allowedDirectory = IS_ANDROID || typeof settings.allowedDirectory !== 'string' ? '' : settings.allowedDirectory;
     state.theme = normalizeTheme(settings.theme);
     applyTheme(state.theme);
     renderAll();
@@ -767,7 +767,7 @@
       }
       if (IS_ANDROID) {
         els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
-          + ' · Android 版 · 全局快捷键、窗口置顶、开机自启动由系统管理。'
+          + ' · Android 版'
           + (notes.length ? ' · ' + notes.join('；') : '');
       } else {
         els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
@@ -798,17 +798,20 @@
       if (state.catalog[i].kind === 'web') out.webProvider = d.webProvider || 'deepseek';
       providers[id] = out;
     }
-    return {
+    var payload = {
       provider: state.currentProvider,
-      permissionMode: state.permissionMode || 'full',
-      allowedDirectory: String(state.allowedDirectory || '').trim(),
       theme: normalizeTheme(state.theme),
-      alwaysOnTop: els.alwaysOnTop.checked,
       screenContext: els.screenContext.checked,
       computerControl: els.computerControl.checked,
-      autoStart: els.autoStart.checked,
       providers: providers,
     };
+    if (!IS_ANDROID) {
+      payload.permissionMode = state.permissionMode || 'full';
+      payload.allowedDirectory = String(state.allowedDirectory || '').trim();
+      payload.alwaysOnTop = els.alwaysOnTop.checked;
+      payload.autoStart = els.autoStart.checked;
+    }
+    return payload;
   }
 
   async function fetchModels() {
@@ -816,7 +819,6 @@
     captureForm();
     var item = currentItem();
     var d = currentDraft();
-    if (IS_ANDROID && item.kind === 'web') return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
     if (item.kind === 'web') {
       var vendor = currentWebVendor();
       if (!webVendorLoggedIn(vendor.id)) return setStatus('请先登录 ' + webVendorName(vendor) + ' 账号，再获取模型列表。', 'error');
@@ -858,7 +860,6 @@
     captureForm();
     var item = currentItem();
     var d = currentDraft();
-    if (IS_ANDROID && item.kind === 'web') return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
     var invalid = validateDraft(item, d);
     if (invalid) return setStatus(invalid, 'error');
     state.testing = true;
@@ -887,11 +888,10 @@
   async function saveSettings() {
     if (state.saving) return;
     var payload = buildPayload();
-    if (IS_ANDROID && catalogItem(payload.provider) && catalogItem(payload.provider).kind === 'web') {
-      return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
+    if (!IS_ANDROID) {
+      var permissionError = validatePermissionDraft();
+      if (permissionError) return setStatus(permissionError, 'error');
     }
-    var permissionError = validatePermissionDraft();
-    if (permissionError) return setStatus(permissionError, 'error');
     var item = catalogItem(payload.provider);
     var invalid = validateDraft(item, state.drafts[payload.provider]);
     if (invalid) return setStatus(invalid, 'error');
@@ -926,7 +926,6 @@
 
   async function loginWebAccount() {
     if (state.webLoginBusy) return;
-    if (IS_ANDROID) return setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
     var vendor = currentWebVendor();
     state.webLoginBusy = true;
     if (state.currentProvider === 'web') renderWebPanel();
@@ -979,6 +978,7 @@
   function bindUi() {
     if (els.providerTabs) {
       els.providerTabs.addEventListener('click', function (event) {
+        if (IS_ANDROID) return;
         var tab = event.target.closest ? event.target.closest('[data-category]') : null;
         if (!tab) return;
         var category = tab.getAttribute('data-category');
@@ -1037,7 +1037,6 @@
         renderProviderGrid();
         renderForm();
         setStatus('已选择 ' + webVendorName(vendor) + '，登录后点击“保存并应用”。', '');
-        if (IS_ANDROID) setStatus('Android 首版暂不支持网页账号额度，请改用 API 或本地模型。', 'error');
         markDirty();
         return;
       }
@@ -1219,22 +1218,24 @@
     els.computerControl.addEventListener('change', markDirty);
     els.autoStart.addEventListener('change', markDirty);
 
-    els.permissionGrid.addEventListener('click', function (event) {
-      var card = event.target.closest ? event.target.closest('[data-permission]') : null;
-      if (!card) return;
-      var id = card.getAttribute('data-permission');
-      if (!id || id === state.permissionMode) return;
-      state.allowedDirectory = els.allowedDirectory.value.trim();
-      state.permissionMode = id;
-      renderPermissionOptions();
-      markDirty();
-    });
-    els.allowedDirectory.addEventListener('input', function () {
-      state.allowedDirectory = els.allowedDirectory.value.trim();
-      markDirty();
-    });
-    if (els.browseAllowedDirBtn) {
-      els.browseAllowedDirBtn.addEventListener('click', browseAllowedDirectory);
+    if (!IS_ANDROID) {
+      els.permissionGrid.addEventListener('click', function (event) {
+        var card = event.target.closest ? event.target.closest('[data-permission]') : null;
+        if (!card) return;
+        var id = card.getAttribute('data-permission');
+        if (!id || id === state.permissionMode) return;
+        state.allowedDirectory = els.allowedDirectory.value.trim();
+        state.permissionMode = id;
+        renderPermissionOptions();
+        markDirty();
+      });
+      els.allowedDirectory.addEventListener('input', function () {
+        state.allowedDirectory = els.allowedDirectory.value.trim();
+        markDirty();
+      });
+      if (els.browseAllowedDirBtn) {
+        els.browseAllowedDirBtn.addEventListener('click', browseAllowedDirectory);
+      }
     }
     if (IS_ANDROID) {
       var a11yBtn = $('androidA11yBtn');

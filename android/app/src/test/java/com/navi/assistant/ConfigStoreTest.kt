@@ -51,32 +51,29 @@ class ConfigStoreTest {
         val dir = File(tmp.root, "defaults")
         val store = newStore(dir, catalog)
         val cfg = store.config()
-        assertEquals(5, cfg.getInt("version"))
+        assertEquals(6, cfg.getInt("version"))
         assertEquals("deepseek", cfg.getString("provider"))
-        assertEquals("full", cfg.getString("permissionMode"))
+        assertFalse(cfg.has("permissionMode"))
+        assertFalse(cfg.has("allowedDirectory"))
         assertFalse(cfg.getBoolean("screenContext"))
         assertTrue(cfg.getBoolean("computerControl"))
         assertEquals("cmd", cfg.getString("theme"))
         assertFalse(cfg.getBoolean("alwaysOnTop"))
         assertFalse(cfg.getBoolean("autoStart"))
-        assertEquals("", cfg.getString("allowedDirectory"))
         assertTrue(File(dir, "config.json").exists())
+        assertTrue(catalog.providers.all { it.getString("kind") == "api" })
+        assertEquals(9, catalog.providers.size)
 
         val safe = store.getSafeSettings()
         assertEquals(catalog.defaultSystemPrompt, safe.getString("defaultSystemPrompt"))
-        assertEquals("full", safe.getString("permissionMode"))
+        assertFalse(safe.has("permissionMode"))
+        assertFalse(safe.has("allowedDirectory"))
         val providers = safe.getJSONObject("providers")
         for (item in catalog.providers) {
             val id = item.getString("id")
             val p = providers.getJSONObject(id)
             assertFalse("safe settings must not leak key for $id", p.has("apiKey") || p.has("apiKeyEnc"))
-            if (item.getString("kind") == "web") {
-                assertFalse(p.getBoolean("hasKey"))
-                assertFalse(p.getJSONObject("web").getBoolean("loggedIn"))
-                for (vendor in catalog.webVendors.map { it.getString("id") }) {
-                    assertFalse(p.getJSONObject("web").getJSONObject("accounts").getJSONObject(vendor).getBoolean("loggedIn"))
-                }
-            }
+            assertFalse(p.has("localOptions"))
         }
     }
 
@@ -109,20 +106,31 @@ class ConfigStoreTest {
     }
 
     @Test
-    fun webProviderIsRejectedOnAndroid() {
+    fun nonApiProvidersAreRejectedOnAndroid() {
         val catalog = loadCatalog()
-        val webId = catalog.providers.first { it.getString("kind") == "web" }.getString("id")
-        val store = newStore(File(tmp.root, "web"), catalog)
-        val res = store.updateSettings(JSONObject().put("provider", webId))
-        assertFalse(res.getBoolean("ok"))
-        assertTrue(res.getString("error").contains("暂不支持网页账号额度"))
+        val store = newStore(File(tmp.root, "non-api"), catalog)
+        for (id in listOf("local", "llamacpp", "web-deepseek", "web")) {
+            val res = store.updateSettings(JSONObject().put("provider", id))
+            assertFalse(res.getBoolean("ok"))
+            assertTrue(res.getString("error").contains("仅支持 API 来源"))
+        }
 
-        // 旧配置若选中网页来源，加载时回退到 deepseek，不提供网页额度。
-        val dir = File(tmp.root, "web-legacy")
+        // 旧配置若选中本地 / 网页来源，加载时回退到 deepseek。
+        val dir = File(tmp.root, "non-api-legacy")
         dir.mkdirs()
-        File(dir, "config.json").writeText(JSONObject().put("version", 5).put("provider", webId).toString())
+        File(dir, "config.json").writeText(
+            JSONObject().put("version", 5).put("provider", "web-deepseek")
+                .put("permissionMode", "restricted").put("allowedDirectory", "/sdcard/Documents")
+                .put("providers", JSONObject().put("local", JSONObject().put("localOptions", JSONObject().put("engine", "ollama"))))
+                .toString()
+        )
         val migrated = newStore(dir, catalog)
         assertEquals("deepseek", migrated.config().getString("provider"))
+        val cfg = migrated.config()
+        assertFalse(cfg.has("permissionMode"))
+        assertFalse(cfg.has("allowedDirectory"))
+        assertFalse(cfg.getJSONObject("providers").has("local"))
+        assertFalse(cfg.getJSONObject("providers").getJSONObject("deepseek").has("localOptions"))
     }
 
     @Test
@@ -164,35 +172,29 @@ class ConfigStoreTest {
     }
 
     @Test
-    fun restrictedPermissionRequiresValidDirectory() {
+    fun legacyPermissionFieldsAreIgnoredAndDropped() {
         val catalog = loadCatalog()
-        val store = newStore(File(tmp.root, "restricted"), catalog)
-        // 先保存一个可用的来源配置（含 API Key），后续只改权限字段。
+        val store = newStore(File(tmp.root, "permission-legacy"), catalog)
         val seeded = store.updateSettings(deepseekDraft { put("apiKey", "sk-test-key") })
         assertTrue(seeded.optString("error"), seeded.getBoolean("ok"))
-        var res = store.updateSettings(JSONObject().put("permissionMode", "restricted"))
-        assertFalse(res.getBoolean("ok"))
-        assertTrue(res.getString("error").contains("需要先指定一个文件夹"))
 
-        res = store.updateSettings(JSONObject().put("permissionMode", "restricted").put("allowedDirectory", "/definitely/not/exists/navi"))
-        assertFalse(res.getBoolean("ok"))
-        assertTrue(res.getString("error").contains("不存在或授权已失效"))
-
-        // SAF 目录树 URI 被接受
-        res = store.updateSettings(JSONObject().put("permissionMode", "restricted").put("allowedDirectory", "content://com.android.externalstorage.documents/tree/primary%3ADocuments"))
+        val res = store.updateSettings(
+            JSONObject().put("permissionMode", "restricted")
+                .put("allowedDirectory", "/definitely/not/exists/navi")
+                .put("computerControl", false)
+        )
         assertTrue(res.optString("error"), res.getBoolean("ok"))
-        assertEquals("restricted", store.getSafeSettings().getString("permissionMode"))
+        assertFalse(res.getJSONObject("settings").has("permissionMode"))
+        assertFalse(res.getJSONObject("settings").has("allowedDirectory"))
+        assertFalse(res.getJSONObject("settings").getBoolean("computerControl"))
 
-        // 真实存在的本地目录也接受
-        val dir = tmp.newFolder("allowed")
-        res = store.updateSettings(JSONObject().put("permissionMode", "restricted").put("allowedDirectory", dir.absolutePath))
-        assertTrue(res.optString("error"), res.getBoolean("ok"))
-        assertEquals(dir.absolutePath, store.getSafeSettings().getString("allowedDirectory"))
-
-        // 快速选项切换到 restricted 时同样校验
-        res = store.updateQuickOptions(JSONObject().put("permissionMode", "restricted").put("allowedDirectory", ""))
-        // allowedDirectory 仍保留已保存的合法目录 → 成功
-        assertTrue(res.optString("error"), res.getBoolean("ok"))
+        val quick = store.updateQuickOptions(JSONObject().put("permissionMode", "chat").put("allowedDirectory", ""))
+        assertTrue(quick.optString("error"), quick.getBoolean("ok"))
+        val safe = store.getSafeSettings()
+        assertFalse(safe.has("permissionMode"))
+        assertFalse(safe.has("allowedDirectory"))
+        assertFalse(store.config().has("permissionMode"))
+        assertFalse(store.config().has("allowedDirectory"))
     }
 
     @Test
@@ -288,22 +290,44 @@ class ConfigStoreTest {
         val defaults = catalog.providers.first { it.getString("id") == "deepseek" }.getJSONObject("defaults")
         val legacy = JSONObject()
             .put("version", 5)
-            .put("provider", "deepseek")
+            .put("provider", "web-deepseek")
+            .put("permissionMode", "chat")
+            .put("allowedDirectory", "/sdcard")
             .put("systemPrompt", "你叫 Jimi，是常驻 Windows 桌面的通用 AI 助手，可以在授权范围内直接操作电脑、读取文件与屏幕。\n默认用中文，先给结论或可直接使用的回答，再给必要说明；不主动限制话题、篇幅或表达方式，简单问题简洁回答，复杂任务深入解决。\n随消息附带的 [当前屏幕上下文]、[本地文件] 和用户拖入的图片/文件都可以直接使用，请据此回答，不要让用户重复提供；截图覆盖所有显示器。\n本轮提供 desktop_* 等工具时，需要查看或操作界面就直接调用，按工具返回的最新截图与控件继续；任务完成后立即停止调用并用中文简洁汇报。工具调用必须走真实函数调用通道，不要输出 <|DSML|>、tool_calls、glob 等标签或代码块假装调用。\n不要编造未执行的操作或结果；付款、删除重要数据、发送重要消息等不可逆操作前先向用户确认。")
             .put("providers", JSONObject().put("deepseek", JSONObject()
                 .put("baseUrl", "https://api.deepseek.com/v1")
                 .put("model", "deepseek-chat")
                 .put("apiKeyEnc", "ks1:not-decryptable")
                 .put("thinking", "medium")
-                .put("systemPrompt", "旧提示词")))
+                .put("systemPrompt", "旧提示词"))
+                .put("web-deepseek", JSONObject().put("webProvider", "deepseek")))
         // 旧模型名在 normalizeConfig 中迁移到默认模型
         File(dir, "config.json").writeText(legacy.toString())
         val store = newStore(dir, catalog)
         val cfg = store.config()
+        assertEquals("deepseek", cfg.getString("provider"))
         val ds = cfg.getJSONObject("providers").getJSONObject("deepseek")
         assertEquals(defaults.optString("model"), ds.getString("model"))
-        assertEquals("deepseek", cfg.getString("provider"))
+        assertEquals("旧提示词", ds.getString("systemPrompt"))
+        assertFalse(cfg.has("permissionMode"))
+        assertFalse(cfg.has("allowedDirectory"))
+        assertFalse(cfg.getJSONObject("providers").has("web-deepseek"))
         // 无法解密的密文只会返回空串，不抛出异常
         assertEquals("", store.apiKey("deepseek"))
+
+        // 桌面版默认提示词与旧默认提示词迁移到 Android 默认提示词；自定义提示词保留。
+        val dir2 = File(tmp.root, "legacy-prompt")
+        dir2.mkdirs()
+        val legacyPrompt = legacy.getString("systemPrompt")
+        File(dir2, "config.json").writeText(
+            JSONObject().put("version", 4).put("provider", "deepseek")
+                .put("systemPrompt", legacyPrompt)
+                .put("providers", JSONObject().put("deepseek", JSONObject()
+                    .put("baseUrl", "https://api.deepseek.com/v1").put("model", "deepseek-chat").put("systemPrompt", legacyPrompt)))
+                .toString()
+        )
+        val migrated = newStore(dir2, catalog)
+        assertEquals(catalog.defaultSystemPrompt, migrated.config().getString("systemPrompt"))
+        assertEquals(catalog.defaultSystemPrompt, migrated.config().getJSONObject("providers").getJSONObject("deepseek").getString("systemPrompt"))
     }
 }

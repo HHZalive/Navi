@@ -95,7 +95,7 @@ class FloatingBallService : Service() {
             return
         }
         val (screenW, screenH) = screenMetrics()
-        // 半径缩小 75%：直径从 54dp 缩到 13.5dp；触摸区域保留 28dp 便于点按。
+        // 直径按基础尺寸的 50%（54dp → 27dp），触摸热区保留 40dp 便于点按。
         ballSize = (BASE_BALL_SIZE_DP * BALL_SCALE * density).roundToInt().coerceAtLeast(1)
         touchSize = maxOf(ballSize, dp(MIN_TOUCH_DP))
         ballOffset = (touchSize - ballSize) / 2
@@ -254,8 +254,8 @@ class FloatingBallService : Service() {
         private const val BASE_BALL_SIZE_DP = 54f
         private const val BASE_STROKE_DP = 2f
         private const val BASE_ICON_DP = 28f
-        private const val BALL_SCALE = 0.25f
-        private const val MIN_TOUCH_DP = 28
+        private const val BALL_SCALE = 0.5f
+        private const val MIN_TOUCH_DP = 40
 
         fun show(context: Context) {
             try {

@@ -1,7 +1,6 @@
 package com.navi.assistant
 
 import com.navi.assistant.data.Catalog
-import com.navi.assistant.data.LocalOptions
 import com.navi.assistant.net.OpenAiClient
 import com.navi.assistant.net.PrepareOptions
 import org.json.JSONArray
@@ -27,7 +26,7 @@ class OpenAiClientTest {
         assertEquals("https://api.deepseek.com/v1/models", OpenAiClient.modelsEndpoint("https://api.deepseek.com/v1"))
         assertEquals("https://api.deepseek.com/v1/models", OpenAiClient.modelsEndpoint("https://api.deepseek.com/v1/chat/completions"))
         assertEquals("api.deepseek.com", OpenAiClient.hostOf("https://api.deepseek.com/v1/chat/completions"))
-        assertEquals("localhost:11434", OpenAiClient.hostOf("http://localhost:11434/v1"))
+        assertEquals("192.168.1.8:8080", OpenAiClient.hostOf("http://192.168.1.8:8080/v1"))
     }
 
     @Test
@@ -72,67 +71,9 @@ class OpenAiClientTest {
         assertEquals(0, OpenAiClient.buildThinkingPayload("openai", "high", "gpt-4o-mini").length())
         assertEquals("high", OpenAiClient.buildThinkingPayload("openai", "high", "o3-mini").getString("reasoning_effort"))
 
-        // 本地模型：sendThinking=false 时不发送；默认发送
-        val noThink = JSONObject().put("sendThinking", false)
-        assertEquals(0, OpenAiClient.buildThinkingPayload("local", "medium", "", noThink).length())
-        p = OpenAiClient.buildThinkingPayload("local", "medium", "", JSONObject().put("sendThinking", true))
-        assertEquals("medium", p.getString("reasoning_effort"))
-        assertTrue(p.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
-        assertEquals(4096, p.getJSONObject("chat_template_kwargs").getInt("thinking_budget"))
-        p = OpenAiClient.buildThinkingPayload("local", "off", "", JSONObject())
-        assertEquals("none", p.getString("reasoning_effort"))
-        assertFalse(p.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
-
         // minimax / custom 不主动添加思考参数
         assertEquals(0, OpenAiClient.buildThinkingPayload("minimax", "medium").length())
         assertEquals(0, OpenAiClient.buildThinkingPayload("custom", "medium").length())
-    }
-
-    @Test
-    fun localOptionsNormalizeAndPayload() {
-        val cat = catalog()
-        val normalized = LocalOptions.normalize(JSONObject()
-            .put("engine", "ollama")
-            .put("contextLength", 4096)
-            .put("maxTokens", 512)
-            .put("temperature", 0.7)
-            .put("topP", 0.9)
-            .put("sendThinking", true)
-            .put("extraBody", "{\"top_k\":40,\"options\":{\"seed\":7}}"), cat.localDefaultOptions, cat.localEngineIds)
-        val payload = OpenAiClient.buildLocalPayload(normalized)
-        assertEquals(0.7, payload.getDouble("temperature"), 1e-9)
-        assertEquals(0.9, payload.getDouble("top_p"), 1e-9)
-        assertEquals(512, payload.getInt("max_tokens"))
-        assertEquals(4096, payload.getJSONObject("options").getInt("num_ctx"))
-        assertEquals(40, payload.getInt("top_k"))
-        assertEquals(7, payload.getJSONObject("options").getInt("seed"))
-
-        // llamacpp 不发送 options.num_ctx；默认参数不发送 temperature / max_tokens
-        val defaults = LocalOptions.normalize(null, cat.localDefaultOptions, cat.localEngineIds)
-        assertEquals("llamacpp", defaults.getString("engine"))
-        assertEquals(8192, defaults.getInt("contextLength"))
-        assertEquals(JSONObject.NULL, defaults.get("temperature"))
-        assertEquals(JSONObject.NULL, defaults.get("topP"))
-        val llama2 = LocalOptions.normalize(JSONObject().put("engine", "llamacpp").put("contextLength", 4096), cat.localDefaultOptions, cat.localEngineIds)
-        val llamaPayload = OpenAiClient.buildLocalPayload(llama2)
-        assertFalse(llamaPayload.has("options"))
-        assertFalse(llamaPayload.has("temperature"))
-        assertFalse(llamaPayload.has("max_tokens"))
-
-        // 非法值回落默认
-        val bad = LocalOptions.normalize(JSONObject().put("engine", "unknown").put("contextLength", 999999999).put("temperature", 9).put("topP", -1), cat.localDefaultOptions, cat.localEngineIds)
-        assertEquals("llamacpp", bad.getString("engine"))
-        assertEquals(8192, bad.getInt("contextLength"))
-        assertEquals(JSONObject.NULL, bad.get("temperature"))
-        assertEquals(JSONObject.NULL, bad.get("topP"))
-
-        // validate
-        assertNotNull(LocalOptions.validate(JSONObject().put("contextLength", 1.5), cat.localEngineIds))
-        assertNotNull(LocalOptions.validate(JSONObject().put("maxTokens", -1), cat.localEngineIds))
-        assertNotNull(LocalOptions.validate(JSONObject().put("temperature", 3), cat.localEngineIds))
-        assertNotNull(LocalOptions.validate(JSONObject().put("engine", "nope"), cat.localEngineIds))
-        assertNotNull(LocalOptions.validate(JSONObject().put("extraBody", "{bad json"), cat.localEngineIds))
-        assertEquals(null, LocalOptions.validate(JSONObject().put("contextLength", 4096).put("extraBody", "{\"a\":1}"), cat.localEngineIds))
     }
 
     @Test

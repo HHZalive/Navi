@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -29,7 +28,7 @@ import kotlin.math.roundToInt
  * Navi 主界面：WebView 加载 src/renderer/index.html（经 NaviWebHost 从 APK assets 提供）。
  * - 从应用图标启动：铺满全屏的对话页。
  * - 从悬浮球点击进入：窗口缩到屏幕下方、背景透明，只在底部显示输入框和消息，上方仍能看到原屏幕。
- * 收起（底部收起按钮、返回键、回到桌面或点悬浮框外区域）后显示桌面边缘悬浮球。
+ * 收起（底部收起按钮、返回键或回到桌面）后显示屏幕边缘悬浮球；底部悬浮输入框打开时，点击或滑动其他页面不会退出输入框。
  */
 class MainActivity : Activity() {
     private lateinit var app: NaviApp
@@ -96,10 +95,8 @@ class MainActivity : Activity() {
             try {
                 window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                window.addFlags(
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                )
+                // 只让窗口外的触摸透传给其他页面，不监听 ACTION_OUTSIDE，也不因触摸外部而收起。
+                window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 window.setGravity(Gravity.BOTTOM)
                 root.setBackgroundColor(Color.TRANSPARENT)
@@ -231,14 +228,6 @@ class MainActivity : Activity() {
             return
         }
         collapseToBall()
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (overlayMode && event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-            collapseToBall()
-            return true
-        }
-        return super.onTouchEvent(event)
     }
 
     /**

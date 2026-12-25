@@ -117,6 +117,8 @@
   }
 
   function permissionOption(id) {
+    // Android 版没有访问权限档位：不读取、不展示任何权限状态。
+    if (IS_ANDROID) return { id: 'full', label: '', short: '', description: '' };
     var list = permissionOptionsList();
     for (var i = 0; i < list.length; i += 1) {
       if (list[i].id === id) return list[i];
@@ -169,19 +171,25 @@
     els.providerModel.title = d.model || '未设置模型';
     els.thinkingLabel.textContent = d.thinking.short || '';
     els.thinkingLabel.title = '思考强度：' + d.thinking.label;
-    els.permissionLabel.textContent = d.permission.short || d.permission.label;
-    els.permissionLabel.title = '权限：' + d.permission.label
-      + (d.permission.id === 'restricted' && d.allowedDirectory ? '（' + d.allowedDirectory + '）' : '')
-      + ' — ' + (d.permission.description || '');
+    if (IS_ANDROID) {
+      els.permissionLabel.textContent = '';
+      els.permissionLabel.title = '';
+      els.permissionLabel.hidden = true;
+    } else {
+      els.permissionLabel.textContent = d.permission.short || d.permission.label;
+      els.permissionLabel.title = '权限：' + d.permission.label
+        + (d.permission.id === 'restricted' && d.allowedDirectory ? '（' + d.allowedDirectory + '）' : '')
+        + ' — ' + (d.permission.description || '');
+    }
     els.statusDot.className = 'status-dot' + (running ? ' busy' : (d.ready ? '' : ' warn'));
     if (d.isWeb && !d.p.baseUrl) els.input.placeholder = '网页额度反代服务未启动，请重启 Navi…';
     else if (!d.p.baseUrl) els.input.placeholder = '先到设置填写接口地址…';
     else if (!d.model) els.input.placeholder = '先到设置选择模型…';
-    else if (d.isWeb && !d.webLoggedIn) els.input.placeholder = IS_ANDROID ? '网页账号 Android 暂不支持，请到设置改用 API 或本地模型…' : '先到设置登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号…';
+    else if (d.isWeb && !d.webLoggedIn) els.input.placeholder = '先到设置登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号…';
     else if (d.needsKey && !d.hasKey) els.input.placeholder = '先到设置填入 API Key…';
-    else if (d.permission.id === 'restricted' && !d.allowedDirectory) els.input.placeholder = '先到设置选择限制区域的文件夹…';
-    else if (d.permission.id === 'restricted') els.input.placeholder = '发消息，仅限区域内的文件…';
-    else if (d.permission.id === 'chat') els.input.placeholder = '发消息开始聊天…';
+    else if (!IS_ANDROID && d.permission.id === 'restricted' && !d.allowedDirectory) els.input.placeholder = '先到设置选择限制区域的文件夹…';
+    else if (!IS_ANDROID && d.permission.id === 'restricted') els.input.placeholder = '发消息，仅限区域内的文件…';
+    else if (!IS_ANDROID && d.permission.id === 'chat') els.input.placeholder = '发消息开始聊天…';
     else els.input.placeholder = IS_ANDROID ? '发消息，点回形针添加图片/文件…' : '发消息、拖图/文件或看页面…';
     autoGrow();
   }
@@ -201,11 +209,11 @@
     var hasConversation = state.conversation.length > 0;
     var hasText = els.input.value.trim().length > 0;
     var hasAttachments = state.attachments.length > 0;
-    var chatOnly = providerDisplay().permission.id === 'chat';
+    var chatOnly = !IS_ANDROID && providerDisplay().permission.id === 'chat';
     els.clearBtn.disabled = !hasConversation && !running;
     if (els.attachBtn) {
       els.attachBtn.disabled = running || Boolean(state.sending) || Boolean(state.inspecting) || chatOnly;
-      els.attachBtn.title = chatOnly ? '仅限聊天权限不能添加附件' : '添加图片 / 文件';
+      els.attachBtn.title = IS_ANDROID ? '添加图片或文件' : (chatOnly ? '仅限聊天权限不能添加附件' : '添加图片 / 文件');
     }
     if (running) {
       els.sendBtn.disabled = Boolean(state.cancelling);
@@ -673,6 +681,10 @@
   }
 
   function renderPermissionOptions() {
+    if (IS_ANDROID) {
+      els.quickPermission.innerHTML = '';
+      return;
+    }
     var s = state.settings || {};
     var list = permissionOptionsList();
     var current = s.permissionMode || 'full';
@@ -691,14 +703,16 @@
     renderPermissionOptions();
     var hints = [];
     if (d.needsKey && !d.hasKey) hints.push(d.item.shortName + ' 还没有保存 API Key，请先到设置里填写。');
-    if (d.isWeb && !d.webLoggedIn) hints.push(IS_ANDROID ? '网页账号额度在 Android 首版暂不支持，请到设置改用 API 或本地模型。' : '还没有登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号，请先到设置里登录。');
-    if (d.isWeb && !IS_ANDROID) hints.push('网页账号不调用工具、不操作电脑，可使用网页端自身能力');
-    if (d.permission.id === 'restricted') {
-      hints.push('限制区域：' + (d.allowedDirectory || '尚未选择文件夹，请点“设置”选择'));
-    } else if (d.permission.id === 'chat') {
-      hints.push('仅限聊天：不读取文件或屏幕，不操作电脑');
+    if (d.isWeb && !d.webLoggedIn) hints.push('还没有登录 ' + (d.webVendor ? d.webVendor.name : '网页') + ' 账号，请先到设置里登录。');
+    if (d.isWeb) hints.push('网页账号不调用工具、不操作电脑，可使用网页端自身能力');
+    if (!IS_ANDROID) {
+      if (d.permission.id === 'restricted') {
+        hints.push('限制区域：' + (d.allowedDirectory || '尚未选择文件夹，请点“设置”选择'));
+      } else if (d.permission.id === 'chat') {
+        hints.push('仅限聊天：不读取文件或屏幕，不操作电脑');
+      }
+      if (d.item.kind === 'local') hints.push('接口地址：' + (d.p.baseUrl || '未填写'));
     }
-    if (d.item.kind === 'local') hints.push('接口地址：' + (d.p.baseUrl || '未填写'));
     els.quickHint.textContent = hints.join('；');
   }
 
@@ -754,6 +768,7 @@
   }
 
   async function pickPermission(id) {
+    if (IS_ANDROID) return;
     if (!state.settings || id === (state.settings.permissionMode || 'full')) return;
     try {
       var res = await api.updateOptions({ permissionMode: id });
@@ -855,7 +870,7 @@
     if (prevProvider && state.settings && prevProvider !== state.settings.provider) {
       state.fetchedModels = [];
     }
-    if (state.settings && state.settings.permissionMode === 'chat' && state.attachments.length) {
+    if (!IS_ANDROID && state.settings && state.settings.permissionMode === 'chat' && state.attachments.length) {
       state.attachments = [];
       renderAttachmentBar();
       if (prevPermission !== 'chat') showToast('当前为“仅限聊天”，已清空附件。', 2600);
@@ -871,12 +886,12 @@
     var raw = els.input.value;
     var text = raw.trim();
     var pendingAttachments = state.attachments.slice();
-    if (providerDisplay().permission.id === 'chat' && pendingAttachments.length) {
+    if (!IS_ANDROID && providerDisplay().permission.id === 'chat' && pendingAttachments.length) {
       showToast('当前权限为“仅限聊天”，不能发送图片或文件。', 3000);
       return;
     }
     if (!text && !pendingAttachments.length) {
-      showToast('先输入内容，或拖入图片/文件再发送。');
+      showToast(IS_ANDROID ? '先输入内容，或点回形针添加图片/文件再发送。' : '先输入内容，或拖入图片/文件再发送。');
       els.input.focus();
       return;
     }
@@ -1104,7 +1119,7 @@
         });
         els.fileInput.value = '';
         if (paths.length) addAttachmentsByPaths(paths);
-        else if (files.length) showToast('没有取得文件路径，请直接把文件拖进窗口再试。', 3200);
+        else if (files.length) showToast(IS_ANDROID ? '没有取得所选文件，请重新选择。' : '没有取得文件路径，请直接把文件拖进窗口再试。', 3200);
         focusInput();
       });
     }
@@ -1126,7 +1141,7 @@
       if (!isFileDrag(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (providerDisplay().permission.id === 'chat') {
+      if (!IS_ANDROID && providerDisplay().permission.id === 'chat') {
         showDropOverlay(false);
         showToast('当前权限为“仅限聊天”，不能拖入图片或文件。', 2600);
         return;
@@ -1138,8 +1153,8 @@
       if (!isFileDrag(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      try { event.dataTransfer.dropEffect = providerDisplay().permission.id === 'chat' ? 'none' : 'copy'; } catch (_) { /* ignore */ }
-      if (providerDisplay().permission.id !== 'chat') showDropOverlay(true);
+      try { event.dataTransfer.dropEffect = (!IS_ANDROID && providerDisplay().permission.id === 'chat') ? 'none' : 'copy'; } catch (_) { /* ignore */ }
+      if (IS_ANDROID || providerDisplay().permission.id !== 'chat') showDropOverlay(true);
     });
     window.addEventListener('dragleave', function (event) {
       if (els.dropOverlay.hidden) return;
@@ -1351,6 +1366,13 @@
       els.hideBtn.title = '收起为悬浮球';
       els.hideBtn.setAttribute('aria-label', '收起为悬浮球');
       els.dragHandle.title = 'Navi';
+      els.attachBtn.title = '添加图片或文件';
+      els.attachBtn.setAttribute('aria-label', '添加图片或文件');
+      els.optionsBtn.title = '模型 / 思考强度';
+      els.optionsBtn.setAttribute('aria-label', '对话选项');
+      els.permissionLabel.hidden = true;
+      var permRow = els.quickPermission && els.quickPermission.closest ? els.quickPermission.closest('.opt-row') : null;
+      if (permRow) permRow.hidden = true;
     }
     els.sendBtn = $('sendBtn');
     els.quickModel = $('quickModel');

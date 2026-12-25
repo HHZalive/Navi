@@ -94,34 +94,22 @@ class WebSearchAndTextTest {
         // 先写索引再重新 init，模拟 importUri 的登记结果
         val canonical = inner.canonicalPath
         val index = JSONObject()
-            .put(canonical, JSONObject().put("restricted", false).put("tree", "").put("name", "note.txt").put("addedAt", System.currentTimeMillis()))
+            .put(canonical, JSONObject().put("name", "note.txt").put("addedAt", System.currentTimeMillis()))
         File(dataDir, "attachments/picked-index.json").writeText(index.toString())
         val h = AttachmentHandler(dataDir, OcrEngine()).apply { init() }
         assertEquals(canonical, h.pickedRoot.canonicalPath + "/abcd1234/note.txt")
 
-        // 权限三档
-        assertTrue(h.checkReadable(canonical, "chat", "")!!.contains("仅限聊天"))
-        assertTrue(h.checkReadable(outside.canonicalPath, "full", "")!!.contains("Android 沙盒限制"))
-        assertTrue(h.checkReadable(sibling.canonicalPath, "full", "")!!.contains("Android 沙盒限制"))
-        assertNull(h.checkReadable(canonical, "full", ""))
+        // 只允许应用沙盒中通过选择器导入的附件，不访问系统文件目录
+        assertTrue(h.checkReadable(outside.canonicalPath)!!.contains("Android 沙盒限制"))
+        assertTrue(h.checkReadable(sibling.canonicalPath)!!.contains("Android 沙盒限制"))
+        assertNull(h.checkReadable(canonical))
 
         // 未登记索引的文件被拒绝
         val unindexed = File(root, "abcd1234/other.txt").apply { writeText("x") }
-        assertTrue(h.checkReadable(unindexed.canonicalPath, "full", "")!!.contains("已过期或被清理"))
+        assertTrue(h.checkReadable(unindexed.canonicalPath)!!.contains("已过期或被清理"))
 
-        // 限制区域：普通选中的文件不能读；从授权目录树里选中的文件才可读
-        val tree = "content://com.android.externalstorage.documents/tree/primary%3ADocuments"
-        assertTrue(h.checkReadable(canonical, "restricted", tree)!!.contains("限制区域"))
-        val restrictedIndex = JSONObject().put(canonical, JSONObject().put("restricted", true).put("tree", tree).put("name", "note.txt").put("addedAt", System.currentTimeMillis()))
-        File(dataDir, "attachments/picked-index.json").writeText(restrictedIndex.toString())
-        val h2 = AttachmentHandler(dataDir, OcrEngine()).apply { init() }
-        assertNull(h2.checkReadable(canonical, "restricted", tree))
-        assertTrue(h2.checkReadable(canonical, "restricted", "content://other/tree")!!.contains("限制区域"))
-
-        // inspect：chat 拒绝；full 返回条目
-        val denied = h2.inspect(listOf(canonical), "chat", "")
-        assertFalse(denied.getBoolean("ok"))
-        val inspected = h2.inspect(listOf(canonical, outside.canonicalPath), "full", "")
+        // inspect：返回条目并报告沙盒外文件错误
+        val inspected = h.inspect(listOf(canonical, outside.canonicalPath))
         assertTrue(inspected.getBoolean("ok"))
         val atts = inspected.getJSONArray("attachments")
         assertEquals(1, atts.length())
@@ -131,13 +119,13 @@ class WebSearchAndTextTest {
         assertTrue(att.getString("summary").contains("文本"))
         assertTrue(inspected.getJSONArray("errors").length() >= 1)
 
-        // buildPayload：文本块包含 [本地文件] 与内容
-        val payload = h2.buildPayload(listOf(canonical), "full", "")
+        // buildPayload：文本块包含 [附件] 与内容
+        val payload = h.buildPayload(listOf(canonical))
         assertEquals(1, payload.files.length())
         assertEquals("text", payload.files.getJSONObject(0).getString("kind"))
         assertTrue(payload.blocks.isNotEmpty())
         val block = payload.blocks.first()
-        assertTrue(block.contains("[本地文件]"))
+        assertTrue(block.contains("[附件]"))
         assertTrue(block.contains("note.txt"))
         assertTrue(block.contains("hello Android"))
         assertTrue(block.contains("第二行"))
@@ -187,21 +175,22 @@ class WebSearchAndTextTest {
     }
 
     @Test
-    fun webSearchMatrixDecoupledFromComputerControl() {
+    fun webSearchIsIndependentOfExperimentalOperationSwitch() {
         val webSearch = JSONObject().put("type", "function").put("function", JSONObject().put("name", "web_search"))
-        for (permission in listOf("full", "restricted", "chat")) {
-            for (cc in listOf(false, true)) {
-                val allowed = AndroidTools.desktopAllowed(permission, cc)
-                assertEquals(permission == "full" && cc, allowed)
-                val arr = AndroidTools.build(webSearch, allowed, true)!!
-                val names = (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
-                assertTrue("web_search must be present for $permission cc=$cc", names.contains("web_search"))
-                assertEquals(allowed, names.any { it.startsWith("desktop_") })
-            }
+        for (cc in listOf(false, true)) {
+            val allowed = AndroidTools.desktopAllowed(cc)
+            assertEquals(cc, allowed)
+            val arr = AndroidTools.build(webSearch, allowed, true)!!
+            val names = (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+            assertTrue("web_search must always be present", names.contains("web_search"))
+            assertEquals(cc, names.any { it.startsWith("desktop_") })
         }
-        // 无障碍未开启时即使允许操作电脑也只下发 web_search
+        // 无障碍未连接时即使允许操作手机也只下发 web_search
         val noA11y = AndroidTools.build(webSearch, desktopAllowed = true, automationAvailable = false)!!
         assertEquals(1, noA11y.length())
         assertEquals("web_search", noA11y.getJSONObject(0).getJSONObject("function").getString("name"))
+        // 未打开“允许操作手机”时即使无障碍已连接也只下发 web_search
+        val off = AndroidTools.build(webSearch, desktopAllowed = false, automationAvailable = true)!!
+        assertEquals(1, off.length())
     }
 }

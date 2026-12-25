@@ -4,13 +4,11 @@ import android.os.SystemClock
 import com.navi.assistant.automation.AutomationEngine
 import com.navi.assistant.data.Catalog
 import com.navi.assistant.data.ConfigStore
-import com.navi.assistant.data.LocalOptions
 import com.navi.assistant.media.AttachmentHandler
 import com.navi.assistant.media.ImagePart
 import com.navi.assistant.net.NaviAbortException
 import com.navi.assistant.net.NaviException
 import com.navi.assistant.net.OpenAiClient
-import com.navi.assistant.net.PrepareOptions
 import com.navi.assistant.screen.ScreenBlocks
 import com.navi.assistant.screen.ScreenCaptureCoordinator
 import com.navi.assistant.screen.ScreenContext
@@ -44,7 +42,8 @@ interface ChatCallbacks {
 /**
  * Android 对话编排：对应桌面版 main.js 的 “发送消息 → 构建上下文 → 流式调用 → 工具循环 → 落盘”。
  * 约束：
- * - 权限三档在原生层强制执行（chat 拒绝附件/读屏/工具；restricted 仅允许授权目录里选中的文件且不读屏不操作界面；full 才可读屏/操作界面）；
+ * - Android 版只支持 API 来源，不访问系统文件：附件仅限用户通过系统文件选择器导入应用沙盒的文件；
+ * - 能否操作手机只由“允许操作手机”实验功能开关（computerControl）与无障碍服务连接状态决定；
  * - 首版只声明 Android 真正实现了的工具（web_search + P7 无障碍子集），不声明 desktop_screenshot 等未实现工具；
  * - 流式期间周期落盘；取消立即中断 OkHttp Call；历史只保留最近 40 条消息（与桌面 MAX_MESSAGES 一致）。
  */
@@ -78,9 +77,6 @@ class ChatEngine(
         val baseUrl: String,
         val apiKey: String,
         val thinking: String,
-        val permissionMode: String,
-        val allowedDirectory: String,
-        val localOptions: JSONObject?,
         val startedAt: Long,
     ) {
         @Volatile var cancelled: Boolean = false
@@ -176,30 +172,24 @@ class ChatEngine(
             val cfg = store.config()
             val providerId = cfg.str("provider")
             val item = catalog.provider(providerId) ?: return err("未知的 AI 来源，请到设置中重新选择。")
-            if (item.str("kind") == "web") return err("Android 首版暂不支持网页账号额度，请改用 API 或本地模型。")
             val pcfg = cfg.objOrNull("providers")?.objOrNull(providerId) ?: return err("配置缺少该来源，请到设置中重新保存。")
             val baseUrl = pcfg.str("baseUrl").trim()
             val model = pcfg.str("model").trim()
-            val localOptions = if (item.str("kind") == "local") LocalOptions.normalize(pcfg.objOrNull("localOptions"), catalog.localDefaultOptions, catalog.localEngineIds) else null
             val thinking = pcfg.str("thinking", "medium")
             val apiKey = store.apiKey(providerId)
             if (baseUrl.isEmpty()) return err("请先在设置里填写接口地址。")
             if (!Catalog.isValidHttpUrl(baseUrl)) return err("接口地址需要以 http:// 或 https:// 开头。")
             if (model.isEmpty()) return err("请先在设置里填写模型名称。")
-            if (item.str("kind") == "api" && !item.optBoolean("keyOptional", false) && apiKey.isEmpty()) return err("请先在设置里填写 ${item.str("name")} 的 API Key。")
+            if (!item.optBoolean("keyOptional", false) && apiKey.isEmpty()) return err("请先在设置里填写 ${item.str("name")} 的 API Key。")
 
-            val permission = cfg.str("permissionMode", "full")
-            val allowedDirectory = cfg.str("allowedDirectory")
-            if (permission == "chat" && paths.isNotEmpty()) return err("当前权限为“仅限聊天”，不能发送图片或文件。")
-            if (permission == "restricted" && allowedDirectory.isEmpty()) return err("限制区域还没有选择文件夹，请先到设置中选择。")
             for (p in paths) {
-                val deny = attachments.checkReadable(p, permission, allowedDirectory)
+                val deny = attachments.checkReadable(p)
                 if (deny != null) return err(deny)
             }
             val computerControl = cfg.optBoolean("computerControl", true)
-            val autoScreen = permission == "full" && cfg.optBoolean("screenContext", false)
+            val autoScreen = cfg.optBoolean("screenContext", false)
             val explicitScreen = ScreenIntent.requestsScreen(text)
-            val wantScreen = permission == "full" && (autoScreen || explicitScreen)
+            val wantScreen = autoScreen || explicitScreen
 
             // 读屏：每次读取都弹系统录屏授权（Android 14+ 一次授权只允许一次捕获）。
             var screenCtx: ScreenContext? = null
@@ -216,7 +206,7 @@ class ChatEngine(
                 return err("未授权屏幕读取，本条消息未发送。请重新发送，并在系统弹窗中点击“允许”。")
             }
 
-            val payload = attachments.buildPayload(paths, permission, allowedDirectory)
+            val payload = attachments.buildPayload(paths)
             if (payload.errors.isNotEmpty() && payload.files.length() == 0) {
                 return err(payload.errors.first())
             }
@@ -249,12 +239,12 @@ class ChatEngine(
             }
 
             // 系统提示词。
-            val desktopToolsAllowed = AndroidTools.desktopAllowed(permission, computerControl)
+            val desktopToolsAllowed = AndroidTools.desktopAllowed(computerControl)
             val automationAvailable = desktopToolsAllowed && automation.isConnected()
             val tools = AndroidTools.build(catalog.webSearchTool, desktopToolsAllowed, automation.isConnected())
             val basePrompt = normalizePrompt(pcfg.str("systemPrompt", catalog.defaultSystemPrompt))
             val systemPrompt = buildSystemPrompt(
-                basePrompt, permission, catalog.permissionLabel(permission), screenCtx,
+                basePrompt, computerControl, screenCtx,
                 tools != null, automationAvailable, images.size
             )
 
@@ -273,10 +263,7 @@ class ChatEngine(
                 }
             }
             history.put(JSONObject().put("role", "user").put("text", requestText))
-            val prepareOpts = if (providerId == "local") {
-                PrepareOptions(contextLength = localOptions?.optInt("contextLength", 0) ?: 0, maxTokens = localOptions?.optInt("maxTokens", 0) ?: 0)
-            } else PrepareOptions()
-            val requestMessages = OpenAiClient.prepareMessages(history, systemPrompt, prepareOpts)
+            val requestMessages = OpenAiClient.prepareMessages(history, systemPrompt)
             val baseMessages = withImages(requestMessages, images)
             val contextUsedJson: JSONObject? = screenCtx?.let { ctx ->
                 JSONObject()
@@ -316,9 +303,6 @@ class ChatEngine(
                     put("startedAt", now)
                     put("thinking", thinking)
                     put("thinkingLabel", catalog.thinkingLabel(thinking))
-                    put("permissionMode", permission)
-                    put("permissionLabel", catalog.permissionLabel(permission))
-                    put("allowedDirectory", allowedDirectory)
                     put("computerControl", computerControl)
                     put("imageCount", images.size)
                     put("files", payload.files)
@@ -336,9 +320,6 @@ class ChatEngine(
                 baseUrl = baseUrl,
                 apiKey = apiKey,
                 thinking = thinking,
-                permissionMode = permission,
-                allowedDirectory = allowedDirectory,
-                localOptions = localOptions,
                 startedAt = now,
             )
             turn.imageCount = images.size
@@ -396,7 +377,6 @@ class ChatEngine(
                         messages = working,
                         thinking = turn.thinking,
                         providerId = turn.providerId,
-                        localOptions = turn.localOptions,
                         tools = tools,
                         toolChoice = "auto",
                         onCall = { call ->
@@ -491,7 +471,7 @@ class ChatEngine(
                         continue
                     }
                     if (isDesktop && !allowDesktopTools) {
-                        working.put(toolMsg(tcId, err("当前权限或“操作电脑”开关未允许界面操作，不能调用 $name。")))
+                        working.put(toolMsg(tcId, err("未打开“允许操作手机”实验功能，不能调用 $name。")))
                         continue
                     }
                     if (isDesktop && desktopExecuted) {
@@ -598,7 +578,6 @@ class ChatEngine(
             meta.put("elapsedMs", max(0L, now - turn.startedAt))
             meta.put("finishedAt", now)
             meta.put("thinkingLabel", catalog.thinkingLabel(turn.thinking))
-            meta.put("permissionLabel", catalog.permissionLabel(turn.permissionMode))
             meta.put("imageCount", turn.imageCount)
             meta.put("tools", turn.toolsSnapshot())
             if (turn.usage != null) meta.put("usage", turn.usage)
@@ -667,8 +646,7 @@ class ChatEngine(
 
     private fun buildSystemPrompt(
         base: String,
-        permission: String,
-        permissionLabel: String,
+        computerControl: Boolean,
         screenCtx: ScreenContext?,
         toolsEnabled: Boolean,
         automationAvailable: Boolean,
@@ -676,16 +654,14 @@ class ChatEngine(
     ): String {
         val sb = StringBuilder(base)
         sb.append("\n\n[Android 运行说明]\n")
-        sb.append("当前运行在 Android 手机上（竖屏优先），不是 Windows 电脑。上文提示词中关于 Windows 桌面、托盘、全局快捷键、“截图覆盖所有显示器”的说法在 Android 上不适用，以本说明和本轮权限为准。\n")
-        sb.append("本轮权限（").append(permissionLabel).append("）：")
-        sb.append(
-            when (permission) {
-                "chat" -> "仅限聊天：只做文字对话，不读取文件、屏幕，也不能操作界面。"
-                "restricted" -> "限制区域：只能读取从已授权文件夹里选中的文件；不读屏、不操作界面。"
-                else -> "完全开放：可读取用户通过系统选择器选中的附件文件；读屏每次都会弹系统录屏授权，且只捕获主屏；在无障碍服务开启时可按界面元素操作当前屏幕。"
-            }
-        )
-        sb.append('\n')
+        sb.append("当前运行在 Android 手机上（竖屏优先），不是 Windows 电脑。上文提示词中关于 Windows 桌面、托盘、全局快捷键、“截图覆盖所有显示器”的说法在 Android 上不适用，以本说明为准。\n")
+        sb.append("文件边界：只能读取用户通过系统文件选择器选择并导入应用沙盒的附件；不能读取或操作系统文件、目录或其他应用数据。\n")
+        sb.append("屏幕读取：每次读取都会弹系统录屏授权，只捕获主屏。\n")
+        if (computerControl) {
+            sb.append("手机操作：已打开“允许操作手机”实验功能；仅在无障碍服务已连接时可按界面元素操作当前屏幕。\n")
+        } else {
+            sb.append("手机操作：未打开“允许操作手机”实验功能，不能操作手机界面。\n")
+        }
         if (screenCtx != null) {
             val other = max(0, screenCtx.detectedDisplays - screenCtx.capturedDisplays)
             sb.append("本轮已附带 [当前屏幕上下文]：通过 MediaProjection 捕获主屏 1 块（").append(screenCtx.width).append('×').append(screenCtx.height).append("）")

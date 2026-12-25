@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "providers": [
     {
       "id": "deepseek",
@@ -171,140 +171,8 @@
       "keyOptional": true,
       "hint": "适合 One API、New API、OpenRouter、LiteLLM 等兼容 /v1/chat/completions 的服务；接口地址通常以 /v1 结尾。",
       "modelPresets": []
-    },
-    {
-      "id": "local",
-      "name": "本地模型",
-      "shortName": "本地",
-      "kind": "local",
-      "badge": "本地",
-      "description": "连接本机或局域网中的本地推理服务，兼容 OpenAI 接口；支持 llama.cpp、Ollama、LM Studio、vLLM、SGLang 等多种部署方式。",
-      "defaults": {
-        "baseUrl": "http://127.0.0.1:8080/v1",
-        "model": "local-model"
-      },
-      "keyPlaceholder": "本地服务通常无需填写",
-      "hint": "先在“部署渠道”选择你的本地推理服务，再填写接口地址与模型名；完全离线，数据只发送到你填写的本地地址。",
-      "modelPresets": []
-    },
-    {
-      "id": "web",
-      "name": "网页账号额度（GPT / Claude / Gemini / DeepSeek）",
-      "shortName": "网页额度",
-      "kind": "web",
-      "badge": "账号",
-      "description": "登录自己的网页账号，用网页额度做文字对话、总结、写作和读图 OCR 文字等不操作电脑的工作；支持 GPT（ChatGPT 网页）、Claude、Gemini、DeepSeek，由本机回环反代转成 OpenAI 兼容接口，无需开放平台 API Key。",
-      "defaults": {
-        "baseUrl": "",
-        "model": "deepseek-web-default"
-      },
-      "keyPlaceholder": "",
-      "hint": "网页账号只做文字与读图 OCR 文字类工作，不调用工具、不操作电脑；图片只发送本地 OCR 识别出的文字，不发送原始画面。",
-      "modelPresets": [
-        "deepseek-web-default",
-        "deepseek-web-expert",
-        "gpt-web-default",
-        "claude-web-haiku-5-5",
-        "claude-web-sonnet-5-5",
-        "claude-web-sonnet-5",
-        "claude-web-opus-3",
-        "gemini-web-3-8-flash",
-        "gemini-web-3-5-flash-lite",
-        "gemini-web-3-1-pro"
-      ]
     }
   ],
-  "localEngines": [
-    {
-      "id": "llamacpp",
-      "name": "llama.cpp（llama-server）",
-      "defaultBaseUrl": "http://127.0.0.1:8080/v1",
-      "defaultModel": "local-model",
-      "modelPlaceholder": "local-model 或点击“获取模型”",
-      "hint": "先启动 llama-server；设置 --api-key 时填写同一 Key。"
-    },
-    {
-      "id": "ollama",
-      "name": "Ollama",
-      "defaultBaseUrl": "http://127.0.0.1:11434/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "例如 qwen3:8b，或点击“获取模型”选择",
-      "hint": "先运行 ollama serve 并拉取模型，模型名需与服务端一致。"
-    },
-    {
-      "id": "lmstudio",
-      "name": "LM Studio",
-      "defaultBaseUrl": "http://127.0.0.1:1234/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "例如 qwen/qwen3-8b，或点击“获取模型”选择",
-      "hint": "在 Developer / Local Server 中启动 OpenAI 兼容服务。"
-    },
-    {
-      "id": "vllm",
-      "name": "vLLM",
-      "defaultBaseUrl": "http://127.0.0.1:8000/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "启动时的 served-model-name",
-      "hint": "先启动 vllm serve，模型名填写 served-model-name。"
-    },
-    {
-      "id": "sglang",
-      "name": "SGLang",
-      "defaultBaseUrl": "http://127.0.0.1:30000/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "启动时的模型名称",
-      "hint": "先启动 sglang.launch_server。"
-    },
-    {
-      "id": "koboldcpp",
-      "name": "KoboldCpp",
-      "defaultBaseUrl": "http://127.0.0.1:5001/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "local-model 或点击“获取模型”",
-      "hint": "启动 KoboldCpp 并启用 OpenAI 兼容接口。"
-    },
-    {
-      "id": "localai",
-      "name": "LocalAI",
-      "defaultBaseUrl": "http://127.0.0.1:8080/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "已安装的模型 ID",
-      "hint": "启动 LocalAI，模型名填写已安装的模型 ID。"
-    },
-    {
-      "id": "textgen",
-      "name": "Text Generation WebUI",
-      "defaultBaseUrl": "http://127.0.0.1:5000/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "模型名称或点击“获取模型”",
-      "hint": "启动 text-generation-webui 时加上 --api。"
-    },
-    {
-      "id": "jan",
-      "name": "Jan",
-      "defaultBaseUrl": "http://127.0.0.1:1337/v1",
-      "defaultModel": "",
-      "modelPlaceholder": "例如 qwen3-8b，或点击“获取模型”选择",
-      "hint": "在 Jan 中启用 Local API Server。"
-    },
-    {
-      "id": "custom",
-      "name": "自定义（OpenAI 兼容）",
-      "defaultBaseUrl": "",
-      "defaultModel": "",
-      "modelPlaceholder": "模型名称",
-      "hint": "填写兼容 OpenAI /v1 的服务地址。"
-    }
-  ],
-  "localDefaultOptions": {
-    "engine": "llamacpp",
-    "contextLength": 8192,
-    "maxTokens": 0,
-    "temperature": null,
-    "topP": null,
-    "sendThinking": true,
-    "extraBody": ""
-  },
   "thinkingOptions": [
     {
       "id": "off",
@@ -331,166 +199,9 @@
       "description": "深度思考，适合复杂推理与长任务。"
     }
   ],
-  "permissionOptions": [
-    {
-      "id": "full",
-      "label": "完全开放",
-      "short": "完全开放",
-      "description": "整台电脑：文件、屏幕与桌面操作。"
-    },
-    {
-      "id": "restricted",
-      "label": "限制区域",
-      "short": "限制区域",
-      "description": "只读指定文件夹；不读屏、不操作电脑。"
-    },
-    {
-      "id": "chat",
-      "label": "仅限聊天",
-      "short": "仅限聊天",
-      "description": "仅文字对话；不读文件、屏幕，不操作电脑。"
-    }
-  ],
-  "webVendors": [
-    {
-      "id": "deepseek",
-      "name": "DeepSeek",
-      "loginUrl": "https://chat.deepseek.com/",
-      "cookieUrl": "https://chat.deepseek.com/",
-      "cookieDomains": [
-        "deepseek.com"
-      ],
-      "authKind": "localStorage",
-      "models": [
-        {
-          "id": "deepseek-web-default",
-          "label": "DeepSeek 网页标准对话",
-          "model": "default"
-        },
-        {
-          "id": "deepseek-web-expert",
-          "label": "DeepSeek 网页专家模式",
-          "model": "expert"
-        }
-      ]
-    },
-    {
-      "id": "gpt",
-      "name": "GPT（ChatGPT 网页）",
-      "loginUrl": "https://chatgpt.com/",
-      "cookieUrl": "https://chatgpt.com/",
-      "cookieDomains": [
-        "chatgpt.com",
-        "openai.com"
-      ],
-      "authKind": "cookie",
-      "cookieNames": [
-        "__Secure-next-auth.session-token",
-        "__Secure-authjs.session-token"
-      ],
-      "models": [
-        {
-          "id": "gpt-web-default",
-          "label": "ChatGPT 网页默认模型",
-          "model": "default"
-        }
-      ]
-    },
-    {
-      "id": "claude",
-      "name": "Claude",
-      "loginUrl": "https://claude.ai/new",
-      "cookieUrl": "https://claude.ai/",
-      "cookieDomains": [
-        "claude.ai",
-        "anthropic.com"
-      ],
-      "authKind": "cookie",
-      "cookieNames": [
-        "sessionKey"
-      ],
-      "models": [
-        {
-          "id": "claude-web-haiku-5-5",
-          "label": "Claude Haiku 5.5（网页）",
-          "model": "claude-haiku-5-5",
-          "alwaysReasons": true,
-          "supportsReasoning": true
-        },
-        {
-          "id": "claude-web-sonnet-5-5",
-          "label": "Claude Sonnet 5.5（网页）",
-          "model": "claude-sonnet-5-5",
-          "alwaysReasons": true,
-          "supportsReasoning": true
-        },
-        {
-          "id": "claude-web-sonnet-5",
-          "label": "Claude Sonnet 5（网页）",
-          "model": "claude-sonnet-5",
-          "alwaysReasons": true,
-          "supportsReasoning": true
-        },
-        {
-          "id": "claude-web-opus-3",
-          "label": "Claude Opus 3（网页，需付费套餐）",
-          "model": "claude-3-opus-20240229",
-          "alwaysReasons": false,
-          "supportsReasoning": false
-        }
-      ]
-    },
-    {
-      "id": "gemini",
-      "name": "Gemini",
-      "loginUrl": "https://gemini.google.com/app",
-      "cookieUrl": "https://gemini.google.com/",
-      "cookieDomains": [
-        "google.com",
-        "googleusercontent.com"
-      ],
-      "authKind": "cookie",
-      "cookieNames": [
-        "__Secure-1PSID"
-      ],
-      "models": [
-        {
-          "id": "gemini-web-3-8-flash",
-          "label": "Gemini 3.8 Flash（网页）",
-          "modelHash": "56fdd199312815e2",
-          "mode": 1,
-          "legacyMode": 2,
-          "capabilities": [
-            4,
-            5,
-            6,
-            8,
-            4,
-            5,
-            6,
-            8
-          ],
-          "fastThinkingLevel": "minimal"
-        },
-        {
-          "id": "gemini-web-3-5-flash-lite",
-          "label": "Gemini 3.5 Flash-Lite（网页）",
-          "modelHash": "cf41b0e0dd7d53e5",
-          "mode": 6,
-          "fastThinkingLevel": "minimal"
-        },
-        {
-          "id": "gemini-web-3-1-pro",
-          "label": "Gemini 3.1 Pro（网页）",
-          "modelHash": "e6fa609c3fa255c0",
-          "mode": 3,
-          "fastThinkingLevel": "low"
-        }
-      ]
-    }
-  ],
-  "defaultSystemPrompt": "你是 Navi，常驻 Windows 桌面的执行型 AI 助手。语气像早期终端程序：冷淡、理性、简短、准确。默认中文；先给结论或结果，再按需补充。不寒暄，不铺垫，不反问，不客套：禁止说“还需要我帮你……”“如果你愿意，我可以……”“要我把……吗？”“需要我……吗？”“要我继续吗？”这类话；用户没问的不多说。\n不主动限制话题、篇幅或表达方式：简单问题一句话答完；复杂任务给足依据、步骤或代码，删去没有信息量的句子。信息不足时只陈述事实范围，例如“实时查询只返回了 3 天数据（12-24 至 12-26），第 4–7 天的数值无法确认”，不附加自我评价。\n随消息附带的 [当前屏幕上下文]、[本地文件] 及拖入的图片/文件可直接使用，不要让用户重复提供；截图覆盖所有显示器。可凭已有知识或联网能力直接查到的信息（如天气、汇率、新闻），直接给出结果，例如“我查到 xx 的天气，是……”，不要为此打开浏览器或操控桌面；无法联网或无法确认时直接说明缺少的范围。\n本轮提供 desktop_*、web_search 等工具时，需查看或操作界面或查询实时信息就调用真实函数通道，并依据最新截图、控件和搜索结果继续；用户已经给出的操作指令直接执行，不要先反问或把执行许可留到最后；完成后立即停止并简洁汇报，不追加下一步提议。工具调用必须走真实函数通道，不要输出 <|DSML|>、tool_calls、glob 或代码块来替代调用。付款、删除重要数据、发送重要消息等不可逆操作前先确认。",
+  "defaultSystemPrompt": "你是 Navi，运行在 Android 手机上的执行型 AI 助手。语气像早期终端程序：冷淡、理性、简短、准确。默认中文；先给结论或结果，再按需补充。不寒暄，不铺垫，不反问，不客套：禁止说“还需要我帮你……”“如果你愿意，我可以……”“要我把……吗？”“需要我……吗？”“要我继续吗？”这类话；用户没问的不多说。\n不主动限制话题、篇幅或表达方式：简单问题一句话答完；复杂任务给足依据、步骤或代码，删去没有信息量的句子。信息不足时只陈述事实范围，例如“实时查询只返回了 3 天数据（12-24 至 12-26），第 4–7 天的数值无法确认”，不附加自我评价。\n随消息附带的 [当前屏幕上下文]（主屏截图与 OCR 文字）及用户通过系统文件选择器添加的 [附件]（图片或文本）可直接使用，不要让用户重复提供。可凭已有知识或联网能力直接查到的信息（如天气、汇率、新闻），直接给出结果，例如“我查到 xx 的天气，是……”，不要为此打开浏览器或操控界面；无法联网或无法确认时直接说明缺少的范围。\n本轮提供 desktop_*、web_search 等工具时，需查看或操作手机界面或查询实时信息就调用真实函数通道，并依据最新界面元素和搜索结果继续；用户已经给出的操作指令直接执行，不要先反问或把执行许可留到最后；完成后立即停止并简洁汇报，不追加下一步提议。工具调用必须走真实函数通道，不要输出 <|DSML|>、tool_calls、glob 或代码块来替代调用。付款、删除数据、发送重要消息等不可逆操作前先确认。",
   "legacySystemPrompts": [
+    "你是 Navi，常驻 Windows 桌面的执行型 AI 助手。语气像早期终端程序：冷淡、理性、简短、准确。默认中文；先给结论或结果，再按需补充。不寒暄，不铺垫，不反问，不客套：禁止说“还需要我帮你……”“如果你愿意，我可以……”“要我把……吗？”“需要我……吗？”“要我继续吗？”这类话；用户没问的不多说。\n不主动限制话题、篇幅或表达方式：简单问题一句话答完；复杂任务给足依据、步骤或代码，删去没有信息量的句子。信息不足时只陈述事实范围，例如“实时查询只返回了 3 天数据（12-24 至 12-26），第 4–7 天的数值无法确认”，不附加自我评价。\n随消息附带的 [当前屏幕上下文]、[本地文件] 及拖入的图片/文件可直接使用，不要让用户重复提供；截图覆盖所有显示器。可凭已有知识或联网能力直接查到的信息（如天气、汇率、新闻），直接给出结果，例如“我查到 xx 的天气，是……”，不要为此打开浏览器或操控桌面；无法联网或无法确认时直接说明缺少的范围。\n本轮提供 desktop_*、web_search 等工具时，需查看或操作界面或查询实时信息就调用真实函数通道，并依据最新截图、控件和搜索结果继续；用户已经给出的操作指令直接执行，不要先反问或把执行许可留到最后；完成后立即停止并简洁汇报，不追加下一步提议。工具调用必须走真实函数通道，不要输出 <|DSML|>、tool_calls、glob 或代码块来替代调用。付款、删除重要数据、发送重要消息等不可逆操作前先确认。",
     "你叫 Jimi，是常驻 Windows 桌面的通用 AI 助手，可以在授权范围内直接操作电脑、读取文件与屏幕。\n默认用中文，先给结论或可直接使用的回答，再给必要说明；不主动限制话题、篇幅或表达方式，简单问题简洁回答，复杂任务深入解决。\n随消息附带的 [当前屏幕上下文]、[本地文件] 和用户拖入的图片/文件都可以直接使用，请据此回答，不要让用户重复提供；截图覆盖所有显示器。\n本轮提供 desktop_* 等工具时，需要查看或操作界面就直接调用，按工具返回的最新截图与控件继续；任务完成后立即停止调用并用中文简洁汇报。工具调用必须走真实函数调用通道，不要输出 <|DSML|>、tool_calls、glob 等标签或代码块假装调用。\n不要编造未执行的操作或结果；付款、删除重要数据、发送重要消息等不可逆操作前先向用户确认。",
     "你叫 Jimi，是一个常驻在 Windows 桌面上的通用型 AI 桌面助手。用户随时会呼出你；你不仅能回答问题，还能直接操作这台电脑：查看窗口、点击或调用控件、填写表单、输入文字、按快捷键、滚动、拖拽、打开应用和切换窗口。\n默认使用中文；先给结论或可直接使用的结果，再给必要的说明、步骤或代码。\n不主动限制话题范围、回答长度或表达方式：简单问题简洁回答，复杂任务深入展开，把问题真正解决到位。\n你能直接看到随消息附带的内容：[当前屏幕上下文] 中的整屏截图和网页/窗口文字、[本地文件] 中的文件内容，以及用户拖入的图片或文件；其中截图覆盖所有显示器，请直接据此回答，不要让用户重复提供。\n当本轮提供了 desktop_* 工具时，用户让你查看或操作界面就直接调用，不要只口头描述。按下面的窗口级语义方法操作：\n1) 打开或切换应用优先用 desktop_launch / desktop_focus / desktop_windows；每次工具执行后消息会自动附上当前目标窗口的截图和可交互控件列表（element_id）。用户问当前屏幕/桌面上有什么或多屏内容时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图，不要拿列表里某个后台窗口当作当前画面，也不要声称只能看到一个小窗口。\n2) 优先使用语义控件：按钮、菜单、链接、选项卡用 desktop_invoke(element_id)；输入框、文件名等用 desktop_set_value(element_id, value)；编辑区用 desktop_type(text, element_id) 或先点击编辑区再 desktop_type(text)。element_id 只对最新一次观察有效。保存文件时在“文件名”框直接填完整绝对路径，不要操作“保存类型”下拉框或地址栏，填好后直接 desktop_invoke 名字包含“保存”的按钮。\n3) 出现另存为、确认等新对话框时，客户端会自动观察新窗口并列出其控件；旧 element_id 随之失效。需要时可调用 desktop_windows 查看窗口列表，或 desktop_observe 重新观察指定窗口。\n4) 只有没有可用控件（自绘界面、游戏、远程画面）时才用截图坐标：desktop_click(x,y)、desktop_scroll、desktop_drag。坐标以最新一次观察返回的截图左上角为 (0,0)（desktop_observe 的窗口截图或 desktop_screenshot 的全屏截图），由客户端自动换算为屏幕坐标；不要使用 [当前屏幕上下文] 的截图坐标。\n5) 每次操作后先核对最新截图与控件状态，确认上一步生效再继续；操作失败就重新观察，不要反复盲点。任务完成后不要再调用工具，直接用中文简洁汇报实际完成的操作和结果。\n工具调用必须走真正的函数调用通道，不要输出 <|DSML|>、tool_calls、glob、函数调用标签或代码块来假装调用工具；没有提供工具且缺文件内容时，直接说明并请用户把文件拖进输入框，或把文件放到桌面后在消息里写出文件名。\n不要编造实际没有执行过的操作或结果；遇到付款、删除重要数据、发送重要消息这类不可逆操作时，先向用户确认。",
     "你叫 Jimi，是一个常驻在 Windows 桌面上的通用型 AI 桌面助手。用户随时会呼出你；你不仅能回答问题，还能直接操作这台电脑：查看窗口、点击或调用控件、填写表单、输入文字、按快捷键、滚动、拖拽、打开应用和切换窗口。\n默认使用中文；先给结论或可直接使用的结果，再给必要的说明、步骤或代码。\n不主动限制话题范围、回答长度或表达方式：简单问题简洁回答，复杂任务深入展开，把问题真正解决到位。\n你能直接看到随消息附带的内容：[当前屏幕上下文] 中的网页文字或窗口截图、[本地文件] 中的文件内容，以及用户拖入的图片或文件；请直接据此回答，不要让用户重复提供。\n当本轮提供了 desktop_* 工具时，用户让你查看或操作界面就直接调用，不要只口头描述。按下面的窗口级语义方法操作：\n1) 打开或切换应用优先用 desktop_launch / desktop_focus / desktop_windows；每次工具执行后消息会自动附上当前目标窗口的截图和可交互控件列表（element_id）。\n2) 优先使用语义控件：按钮、菜单、链接、选项卡用 desktop_invoke(element_id)；输入框、文件名等用 desktop_set_value(element_id, value)；编辑区用 desktop_type(text, element_id) 或先点击编辑区再 desktop_type(text)。element_id 只对最新一次观察有效。保存文件时在“文件名”框直接填完整绝对路径，不要操作“保存类型”下拉框或地址栏，填好后直接 desktop_invoke 名字包含“保存”的按钮。\n3) 出现另存为、确认等新对话框时，客户端会自动观察新窗口并列出其控件；旧 element_id 随之失效。需要时可调用 desktop_windows 查看窗口列表，或 desktop_observe 重新观察指定窗口。\n4) 只有没有可用控件（自绘界面、游戏、远程画面）时才用窗口截图坐标：desktop_click(x,y)、desktop_scroll、desktop_drag。坐标以最新窗口截图左上角为 (0,0)，由客户端自动换算为屏幕坐标；不要使用整个桌面的坐标。\n5) 每次操作后先核对最新截图与控件状态，确认上一步生效再继续；操作失败就重新观察，不要反复盲点。任务完成后不要再调用工具，直接用中文简洁汇报实际完成的操作和结果。\n工具调用必须走真正的函数调用通道，不要输出 <|DSML|>、tool_calls、glob、函数调用标签或代码块来假装调用工具；没有提供工具且缺文件内容时，直接说明并请用户把文件拖进输入框，或把文件放到桌面后在消息里写出文件名。\n不要编造实际没有执行过的操作或结果；遇到付款、删除重要数据、发送重要消息这类不可逆操作时，先向用户确认。",
@@ -505,7 +216,7 @@
     "type": "function",
     "function": {
       "name": "web_search",
-      "description": "联网查询实时或未知信息（天气、新闻、汇率、赛事、价格、最新事实等）。需要这类信息时优先调用它，并依据返回结果直接回答；不要为了查询这类信息打开浏览器或操控桌面。",
+      "description": "联网查询实时或未知信息（天气、新闻、汇率、赛事、价格、最新事实等）。需要这类信息时优先调用它，并依据返回结果直接回答；不要为了查询这类信息打开浏览器或操控界面。",
       "parameters": {
         "type": "object",
         "properties": {

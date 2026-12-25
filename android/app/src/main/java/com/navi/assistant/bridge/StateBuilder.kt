@@ -5,18 +5,16 @@ import com.navi.assistant.BuildConfig
 import com.navi.assistant.NaviApp
 import com.navi.assistant.util.objOrNull
 import com.navi.assistant.util.str
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** 组装与桌面版 getState / getSettings 对齐的数据结构，供主界面和设置页读取。 */
+/** 组装 Android 主界面与设置页读取的数据结构（只包含 API 来源）。 */
 object StateBuilder {
 
     fun appInfo(app: NaviApp): JSONObject {
         val android = JSONObject()
             .put("accessibilityEnabled", app.automation.isEnabledInSettings())
             .put("accessibilityConnected", app.automation.isConnected())
-            .put("webQuotaSupported", false)
             .put("sdkInt", Build.VERSION.SDK_INT)
             .put("screenCaptureSupported", true)
         return JSONObject()
@@ -32,19 +30,13 @@ object StateBuilder {
     fun settingsPayload(app: NaviApp): JSONObject = JSONObject()
         .put("settings", app.store.getSafeSettings())
         .put("catalog", app.catalog.providersJson())
-        .put("localEngines", app.catalog.localEnginesJson())
-        .put("webVendors", app.catalog.webVendorsJson())
         .put("thinkingOptions", app.catalog.thinkingJson())
-        .put("permissionOptions", app.catalog.permissionsJson())
         .put("appInfo", appInfo(app))
 
     fun appState(app: NaviApp): JSONObject = JSONObject()
         .put("settings", app.store.getSafeSettings())
         .put("catalog", app.catalog.providersJson())
-        .put("localEngines", app.catalog.localEnginesJson())
-        .put("webVendors", app.catalog.webVendorsJson())
         .put("thinkingOptions", app.catalog.thinkingJson())
-        .put("permissionOptions", app.catalog.permissionsJson())
         .put("conversation", app.store.messages())
         .put("runtime", app.chat.runtimeJson())
         .put("live", app.chat.liveSnapshot() ?: JSONObject.NULL)
@@ -67,11 +59,6 @@ object StateBuilder {
             val p = JSONObject()
             p.put("baseUrl", (if (inc != null && inc.has("baseUrl")) inc.opt("baseUrl") else saved.opt("baseUrl"))?.toString() ?: "")
             p.put("model", (if (inc != null && inc.has("model")) inc.opt("model") else saved.opt("model"))?.toString() ?: "")
-            if (inc != null && inc.has("localOptions")) {
-                p.put("localOptions", inc.opt("localOptions"))
-            } else {
-                p.put("localOptions", saved.opt("localOptions") ?: JSONObject())
-            }
             p.put("hasKey", saved.optBoolean("hasKey", false))
             if (inc != null && inc.has("apiKey") && inc.str("apiKey").isNotBlank()) p.put("apiKey", inc.str("apiKey").trim())
             if (inc != null && inc.optBoolean("clearKey", false)) p.put("clearKey", true)
