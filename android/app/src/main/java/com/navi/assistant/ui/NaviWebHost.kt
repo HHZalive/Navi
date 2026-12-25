@@ -37,7 +37,7 @@ class NaviWebHost(
     private val page: String,
 ) {
     val webView: WebView = WebView(activity)
-    private val bridge: NaviBridge = NaviBridge(app, webView, page)
+    private val bridge: NaviBridge = NaviBridge(app, webView, page, activity)
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     init {
@@ -186,7 +186,7 @@ class NaviWebHost(
             return true
         }
         app.appScope.launch {
-            val pairs = JSONObject()
+            val pairs = JSONArray()
             val providerUris = ArrayList<Uri>()
             val failures = ArrayList<String>()
             withContext(Dispatchers.IO) {
@@ -198,7 +198,7 @@ class NaviWebHost(
                     val out = app.attachments.importUri(app.contentResolver, uri, if (permission == "restricted") allowed else null)
                     if (out.path != null) {
                         val file = File(out.path)
-                        pairs.put(file.name, out.path)
+                        pairs.put(JSONObject().put("name", file.name).put("path", out.path))
                         try {
                             providerUris.add(FileProvider.getUriForFile(app, app.packageName + ".fileprovider", file))
                         } catch (_: Exception) {

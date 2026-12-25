@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.provider.DocumentsContract
+import android.util.Log
+import android.app.Activity
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
@@ -39,6 +42,7 @@ class NaviBridge(
     private val app: NaviApp,
     val webView: WebView,
     val page: String,
+    private val hostActivity: Activity,
 ) : WebViewCompat.WebMessageListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -70,7 +74,8 @@ class NaviBridge(
             mainHandler.post {
                 try {
                     replyProxy.postMessage(response.toString())
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to deliver bridge reply via replyProxy", e)
                 }
             }
         }
@@ -81,14 +86,22 @@ class NaviBridge(
             "getState" -> StateBuilder.appState(app)
             "getSettings" -> StateBuilder.settingsPayload(app)
             "saveSettings" -> {
-                @Suppress("UNCHECKED_CAST")
-                val res = app.store.updateSettings(args.optJSONObject(0))
-                if (res.optBoolean("ok", false)) {
-                    app.hub.emit("settings:changed", res.optJSONObject("settings"))
+                val draft = args.optJSONObject(0)
+                val grantErr = checkRestrictedUriGrant(draft)
+                if (grantErr != null) grantErr
+                else {
+                    val res = app.store.updateSettings(draft)
+                    if (res.optBoolean("ok", false)) {
+                        app.hub.emit("settings:changed", res.optJSONObject("settings"))
+                    }
+                    res
                 }
-                res
             }
-            "updateOptions" -> app.store.updateQuickOptions(args.optJSONObject(0))
+            "updateOptions" -> {
+                val draft = args.optJSONObject(0)
+                val grantErr = checkRestrictedUriGrant(draft)
+                if (grantErr != null) grantErr else app.store.updateQuickOptions(draft)
+            }
             "testProvider" -> testProvider(args.optJSONObject(0))
             "listModels" -> listModels(args.optJSONObject(0))
             "listCurrentModels" -> listModels(null)
@@ -126,10 +139,12 @@ class NaviBridge(
                 }
             }
             "closeSettings" -> withContext(Dispatchers.Main.immediate) {
-                if (page == "settings") {
-                    app.currentActivity?.finish()
+                if (canCloseSettingsPage(page) && hostActivity is SettingsActivity) {
+                    hostActivity.finish()
+                    true
+                } else {
+                    false
                 }
-                true
             }
             "quitApp" -> withContext(Dispatchers.Main.immediate) {
                 app.currentActivity?.finishAffinity()
@@ -272,6 +287,25 @@ class NaviBridge(
         }
     }
 
+    /** 校验切到限制区域（或修改 allowedDirectory）时 content:// 目录仍持有持久读取授权；非 content:// 交给 ConfigStore 处理。 */
+    private fun checkRestrictedUriGrant(draft: JSONObject?): JSONObject? {
+        draft ?: return null
+        val current = app.store.config()
+        val mode = if (draft.has("permissionMode") && !draft.isNull("permissionMode")) draft.optString("permissionMode") else current.optString("permissionMode", "full")
+        val dir = if (draft.has("allowedDirectory") && !draft.isNull("allowedDirectory")) draft.optString("allowedDirectory") else current.optString("allowedDirectory", "")
+        if (mode != "restricted" || !dir.startsWith("content://")) return null
+        val targetDocId = try { DocumentsContract.getTreeDocumentId(Uri.parse(dir)) } catch (_: Exception) { null }
+        val granted = try {
+            app.contentResolver.persistedUriPermissions.any { p ->
+                p.isReadPermission && (p.uri.toString() == dir || (targetDocId != null && DocumentsContract.getTreeDocumentId(p.uri) == targetDocId))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "persistedUriPermissions check failed", e)
+            false
+        }
+        return if (granted) null else JSONObject().put("ok", false).put("error", "所选文件夹的持久访问授权已失效，请重新选择文件夹。")
+    }
+
     /** Android 上收起改为显示桌面悬浮球；悬浮窗权限未开启时由 MainActivity 弹窗引导授权。 */
     private suspend fun hideToTray(): Boolean = withContext(Dispatchers.Main.immediate) {
         val activity = app.currentActivity
@@ -284,5 +318,10 @@ class NaviBridge(
             }
         }
         true
+    }
+
+    companion object {
+        private const val TAG = "NaviBridge"
+        fun canCloseSettingsPage(page: String): Boolean = page == "settings.html"
     }
 }

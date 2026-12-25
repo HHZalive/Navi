@@ -249,8 +249,9 @@ class ChatEngine(
             }
 
             // 系统提示词。
-            val automationAvailable = automation.isConnected()
-            val tools = if (permission == "full" && computerControl) AndroidTools.build(catalog.webSearchTool, automationAvailable) else null
+            val desktopToolsAllowed = AndroidTools.desktopAllowed(permission, computerControl)
+            val automationAvailable = desktopToolsAllowed && automation.isConnected()
+            val tools = AndroidTools.build(catalog.webSearchTool, desktopToolsAllowed, automation.isConnected())
             val basePrompt = normalizePrompt(pcfg.str("systemPrompt", catalog.defaultSystemPrompt))
             val systemPrompt = buildSystemPrompt(
                 basePrompt, permission, catalog.permissionLabel(permission), screenCtx,
@@ -345,7 +346,7 @@ class ChatEngine(
             synchronized(stateLock) { activeTurn = turn; preparing = false }
             callbacks.onConversationChanged(store.messages())
             callbacks.onRuntimeChanged(runtimeJson())
-            activeCoroutine = scope.launch { runTurn(turn, baseMessages, tools) }
+            activeCoroutine = scope.launch { runTurn(turn, baseMessages, tools, desktopToolsAllowed) }
 
             val contextOut = screenCtx?.let { ctx ->
                 JSONObject()
@@ -367,7 +368,7 @@ class ChatEngine(
 
     /* ----------------------------- 主循环 ----------------------------- */
 
-    private suspend fun runTurn(turn: Turn, baseMessages: JSONArray, initialTools: JSONArray?) {
+    private suspend fun runTurn(turn: Turn, baseMessages: JSONArray, initialTools: JSONArray?, allowDesktopTools: Boolean) {
         var status = "error"
         var finalText = ""
         var finalError = "请求未能完成，请稍后重试。"
@@ -487,6 +488,10 @@ class ChatEngine(
                     val isDesktop = name.startsWith("desktop_")
                     if (tools == null) {
                         working.put(toolMsg(tcId, err("本轮未启用工具，不能调用 $name。")))
+                        continue
+                    }
+                    if (isDesktop && !allowDesktopTools) {
+                        working.put(toolMsg(tcId, err("当前权限或“操作电脑”开关未允许界面操作，不能调用 $name。")))
                         continue
                     }
                     if (isDesktop && desktopExecuted) {

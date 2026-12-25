@@ -159,11 +159,11 @@ class WebSearchAndTextTest {
     @Test
     fun declaredToolsMatchImplementedSubset() {
         val webSearch = JSONObject().put("type", "function").put("function", JSONObject().put("name", "web_search").put("description", "联网搜索").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject())))
-        val withoutAutomation = AndroidTools.build(webSearch, false)!!
+        val withoutAutomation = AndroidTools.build(webSearch, desktopAllowed = true, automationAvailable = false)!!
         assertEquals(1, withoutAutomation.length())
         assertEquals("web_search", withoutAutomation.getJSONObject(0).getJSONObject("function").getString("name"))
 
-        val withAutomation = AndroidTools.build(webSearch, true)!!
+        val withAutomation = AndroidTools.build(webSearch, desktopAllowed = true, automationAvailable = true)!!
         val names = (0 until withAutomation.length()).map { withAutomation.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
         assertEquals(
             setOf(
@@ -176,7 +176,7 @@ class WebSearchAndTextTest {
         for (unsupported in listOf("desktop_screenshot", "desktop_key", "desktop_drag", "desktop_move", "desktop_focus", "navi_send_image")) {
             assertFalse("must not declare $unsupported", names.contains(unsupported))
         }
-        assertNull(AndroidTools.build(null, false))
+        assertNull(AndroidTools.build(null, false, false))
 
         // 每个工具定义都必须带 parameters.type=object
         for (i in 0 until withAutomation.length()) {
@@ -184,5 +184,24 @@ class WebSearchAndTextTest {
             assertEquals("object", fn.getJSONObject("parameters").getString("type"))
         }
         assertEquals("联网查询", AndroidTools.label("web_search"))
+    }
+
+    @Test
+    fun webSearchMatrixDecoupledFromComputerControl() {
+        val webSearch = JSONObject().put("type", "function").put("function", JSONObject().put("name", "web_search"))
+        for (permission in listOf("full", "restricted", "chat")) {
+            for (cc in listOf(false, true)) {
+                val allowed = AndroidTools.desktopAllowed(permission, cc)
+                assertEquals(permission == "full" && cc, allowed)
+                val arr = AndroidTools.build(webSearch, allowed, true)!!
+                val names = (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+                assertTrue("web_search must be present for $permission cc=$cc", names.contains("web_search"))
+                assertEquals(allowed, names.any { it.startsWith("desktop_") })
+            }
+        }
+        // 无障碍未开启时即使允许操作电脑也只下发 web_search
+        val noA11y = AndroidTools.build(webSearch, desktopAllowed = true, automationAvailable = false)!!
+        assertEquals(1, noA11y.length())
+        assertEquals("web_search", noA11y.getJSONObject(0).getJSONObject("function").getString("name"))
     }
 }

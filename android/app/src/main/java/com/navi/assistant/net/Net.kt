@@ -18,11 +18,11 @@ object Net {
         chain.proceed(req)
     }
 
-    /** 对话流式请求：不设读超时（由连接超时与取消控制）。 */
+    /** 对话流式请求：90 秒读空闲超时，避免上游收头后永久挂起；用户取消仍走 call.cancel()。 */
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(45, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .addInterceptor(cleartextGuard)

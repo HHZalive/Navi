@@ -611,10 +611,18 @@ class AttachmentHandler(private val dataDir: File, private val ocr: OcrEngine) {
                 val treeUri = Uri.parse(treeUriString)
                 val treeId = DocumentsContract.getTreeDocumentId(treeUri)
                 val docId = DocumentsContract.getDocumentId(uri)
-                docId == treeId || docId.startsWith("$treeId/") || docId.startsWith("$treeId:")
+                isDocumentIdUnderTree(treeId, docId)
             } catch (_: Exception) {
                 false
             }
+        }
+
+        /** 纯字符串判断文档是否在 SAF 目录树下：兼容卷根目录（treeId 以冒号结尾，如 primary:）与普通子目录边界。 */
+        fun isDocumentIdUnderTree(treeId: String, docId: String): Boolean {
+            if (treeId.isEmpty() || docId.isEmpty()) return false
+            if (treeId.endsWith(":")) return docId.startsWith(treeId) && docId.length > treeId.length
+            val base = treeId.trimEnd('/')
+            return docId == base || docId.startsWith("$base/")
         }
     }
 }

@@ -1,5 +1,6 @@
 /* Navi Android WebView 桥（由 src/renderer 同步到 APK assets，桌面版加载时为无操作）。
- * 原生侧通过 WebViewCompat.addWebMessageListener 注入 window.NaviHost（只有 postMessage 一个方法）。
+ * 原生侧通过 WebViewCompat.addWebMessageListener 注入 window.NaviHost；页面通过 NaviHost.postMessage 发送请求，
+ * 原生 JavaScriptReplyProxy.postMessage 回复后由 NaviHost.onmessage({data}) 回调（AndroidX 官方契约）。
  * 本文件把 window.desktopAPI 的 29 个方法逐一映射为带 id 的异步请求；事件由原生 evaluateJavascript 回调
  * window.__naviBridgeEmit 分发。CSP 仍为 connect-src 'none'：网络、文件、密钥全部留在原生层。 */
 (function () {
@@ -10,6 +11,7 @@
   var pending = {};
   var listeners = {};
   var seq = 1;
+  var INVOKE_TIMEOUT_MS = window.__naviBridgeTimeoutMs || 60000;
 
   window.__NAVI_ANDROID__ = true;
   window.__naviFiles = window.__naviFiles || {};
@@ -25,21 +27,34 @@
   if (/[?&]overlay=1(?:&|$)/.test(window.location.search || '')) setOverlayMode(true);
   window.__naviSetOverlayMode = setOverlayMode;
 
-  // 原生文件选择器把选中的文件复制到应用私有目录后，用唯一显示名调用本函数登记“显示名 -> 沙盒路径”。
-  window.__naviPicked = function (pairs) {
-    if (!pairs || typeof pairs !== 'object') return;
-    Object.keys(pairs).forEach(function (name) { window.__naviFiles[name] = pairs[name]; });
+  // 原生文件选择器把选中的文件复制到应用私有目录后，按 [{name, path}] 调用本函数登记沙盒路径（同名文件入队不覆盖）。
+  window.__naviPicked = function (items) {
+    if (!items) return;
+    var push = function (name, path) {
+      if (!name) return;
+      (window.__naviFiles[name] = window.__naviFiles[name] || []).push(path);
+    };
+    if (Array.isArray(items)) {
+      items.forEach(function (it) { if (it) push(it.name, it.path); });
+    } else if (typeof items === 'object') {
+      Object.keys(items).forEach(function (name) { push(name, items[name]); });
+    }
   };
 
   window.__naviBridgeReceive = function (raw) {
     var msg;
-    try { msg = JSON.parse(raw); } catch (_) { return; }
+    try { msg = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) { return; }
     if (!msg || typeof msg.id !== 'number') return;
     var entry = pending[msg.id];
     if (!entry) return;
     delete pending[msg.id];
+    clearTimeout(entry.timer);
     if (msg.ok) entry.resolve(msg.result === undefined ? null : msg.result);
     else entry.reject(new Error(msg.error || '原生操作失败'));
+  };
+
+  host.onmessage = function (event) {
+    window.__naviBridgeReceive(event && typeof event.data !== 'undefined' ? event.data : event);
   };
 
   window.__naviBridgeEmit = function (name, payload) {
@@ -53,11 +68,17 @@
   function invoke(method, args) {
     return new Promise(function (resolve, reject) {
       var id = seq++;
-      pending[id] = { resolve: resolve, reject: reject };
+      var timer = setTimeout(function () {
+        if (!pending[id]) return;
+        delete pending[id];
+        reject(new Error('原生调用超时：' + method));
+      }, INVOKE_TIMEOUT_MS);
+      pending[id] = { resolve: resolve, reject: reject, timer: timer };
       try {
         host.postMessage(JSON.stringify({ id: id, method: method, args: args || [] }));
       } catch (err) {
         delete pending[id];
+        clearTimeout(timer);
         reject(err);
       }
     });
@@ -91,10 +112,15 @@
     listCurrentModels: function () { return invoke('listCurrentModels', []); },
     sendMessage: function (text, attachments) { return invoke('sendMessage', [text, attachments || []]); },
     inspectFiles: function (paths) { return invoke('inspectFiles', [paths || []]); },
-    // DOM File 对象无法跨桥序列化：原生在文件选择完成时用 __naviPicked 登记显示名到沙盒路径的映射。
+    // DOM File 对象无法跨桥序列化：原生在文件选择完成时用 __naviPicked 登记路径队列，这里按选择顺序逐个消费。
     getPathForFile: function (file) {
       var name = file && typeof file.name === 'string' ? file.name : '';
-      return (name && window.__naviFiles && window.__naviFiles[name]) || '';
+      if (!name) return '';
+      var q = window.__naviFiles[name];
+      if (!q || !q.length) return '';
+      var p = q.shift();
+      if (!q.length) delete window.__naviFiles[name];
+      return p || '';
     },
     cancel: function () { return invoke('cancel', []); },
     clearConversation: function () { return invoke('clearConversation', []); },

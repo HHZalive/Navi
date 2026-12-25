@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 与根 package.json 的 1.3.4 同步：major*10000 + minor*100 + patch。
-        versionCode = 10304
-        versionName = "1.3.4"
+        versionCode = 10306
+        versionName = "1.3.6"
     }
 
     signingConfigs {

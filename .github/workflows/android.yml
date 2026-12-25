@@ -10,6 +10,8 @@ on:
       - 'src/lib/web-catalog.js'
       - 'src/lib/web-search.js'
       - 'scripts/gen-android-assets.js'
+      - 'tests/android-bridge.test.js'
+      - 'package.json'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
@@ -19,6 +21,8 @@ on:
       - 'src/lib/web-catalog.js'
       - 'src/lib/web-search.js'
       - 'scripts/gen-android-assets.js'
+      - 'tests/android-bridge.test.js'
+      - 'package.json'
   workflow_dispatch:
 
 concurrency:
@@ -63,6 +67,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+
+      - name: Android WebView bridge JS tests
+        run: node tests/android-bridge.test.js
 
       - name: JVM unit tests
         working-directory: android

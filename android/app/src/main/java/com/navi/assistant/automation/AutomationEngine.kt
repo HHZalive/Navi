@@ -115,7 +115,8 @@ class AutomationEngine(private val context: Context, private val ownPackage: Str
         queue.add(root to 0)
         var scanned = 0
         val start = System.currentTimeMillis()
-        while (queue.isNotEmpty() && elements.length() < MAX_ELEMENTS && scanned < MAX_SCANNED) {
+        val deadline = start + OBSERVE_TIME_BUDGET_MS
+        while (queue.isNotEmpty() && elements.length() < MAX_ELEMENTS && scanned < MAX_SCANNED && System.currentTimeMillis() < deadline) {
             val (node, depth) = queue.removeFirst()
             scanned += 1
             if (depth > MAX_DEPTH) continue
@@ -663,6 +664,7 @@ class AutomationEngine(private val context: Context, private val ownPackage: Str
     companion object {
         private const val MAX_ELEMENTS = 160
         private const val MAX_SCANNED = 900
+        private const val OBSERVE_TIME_BUDGET_MS = 150L
         private const val MAX_DEPTH = 40
     }
 }

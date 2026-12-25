@@ -19,10 +19,13 @@ object AndroidTools {
         )
     }
 
-    fun build(webSearchTool: JSONObject?, automationAvailable: Boolean): JSONArray? {
+    /** 桌面界面操作工具仅在完全开放且开启“操作电脑”时允许；web_search 不受 computerControl 限制。 */
+    fun desktopAllowed(permission: String, computerControl: Boolean): Boolean = permission == "full" && computerControl
+
+    fun build(webSearchTool: JSONObject?, desktopAllowed: Boolean, automationAvailable: Boolean): JSONArray? {
         val list = ArrayList<JSONObject>()
         if (webSearchTool != null) list.add(webSearchTool)
-        if (automationAvailable) list.addAll(desktopTools())
+        if (desktopAllowed && automationAvailable) list.addAll(desktopTools())
         if (list.isEmpty()) return null
         val arr = JSONArray()
         for (t in list) arr.put(t)
