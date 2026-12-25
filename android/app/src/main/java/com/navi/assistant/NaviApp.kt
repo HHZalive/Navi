@@ -13,6 +13,7 @@ import com.navi.assistant.data.Catalog
 import com.navi.assistant.data.ConfigStore
 import com.navi.assistant.media.AttachmentHandler
 import com.navi.assistant.ocr.OcrEngine
+import com.navi.assistant.overlay.FloatingBallService
 import com.navi.assistant.screen.ScreenCaptureCoordinator
 import com.navi.assistant.screen.ScreenCaptureService
 import com.navi.assistant.util.str
@@ -119,6 +120,11 @@ class NaviApp : Application(), ChatCallbacks {
             stopService(Intent(this, ScreenCaptureService::class.java))
         } catch (_: Exception) {
         }
+        try {
+            FloatingBallService.hide(this)
+        } catch (_: Exception) {
+        }
+        NaviNotifications.cancelFloating(this)
         NaviNotifications.cancelBackground(this)
         try {
             activityRef?.get()?.finishAffinity()

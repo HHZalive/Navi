@@ -4,19 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.webkit.WebView
-import androidx.core.content.ContextCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import com.navi.assistant.NaviApp
-import com.navi.assistant.NaviNotifications
 import com.navi.assistant.data.Catalog
 import com.navi.assistant.data.LocalOptions
 import com.navi.assistant.net.Net
@@ -122,6 +118,7 @@ class NaviBridge(
             "openExternal" -> openExternal(args.optString(0, ""))
             "openSettings" -> withContext(Dispatchers.Main.immediate) {
                 try {
+                    (app.currentActivity as? MainActivity)?.suppressBallOnNextLeave = true
                     app.startActivity(Intent(app, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     true
                 } catch (_: Exception) {
@@ -271,32 +268,16 @@ class NaviBridge(
         }
     }
 
+    /** Android 上收起改为显示桌面悬浮球；悬浮窗权限未开启时由 MainActivity 弹窗引导授权。 */
     private suspend fun hideToTray(): Boolean = withContext(Dispatchers.Main.immediate) {
         val activity = app.currentActivity
-        var askedPermission = false
-        if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(app, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                try {
-                    activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), MainActivity.REQ_POST_NOTIFICATIONS)
-                    askedPermission = true
-                } catch (_: Exception) {
-                }
-            }
-        }
-        val hide = Runnable {
+        if (activity is MainActivity) {
+            activity.collapseToBall()
+        } else {
             try {
                 activity?.moveTaskToBack(true)
             } catch (_: Exception) {
             }
-        }
-        if (askedPermission) mainHandler.postDelayed(hide, 350) else hide.run()
-        try {
-            val nm = app.getSystemService(android.app.NotificationManager::class.java)
-            if (nm != null && nm.areNotificationsEnabled()) {
-                NaviNotifications.showBackground(app)
-            }
-        } catch (_: Exception) {
         }
         true
     }

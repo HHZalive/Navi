@@ -1348,7 +1348,8 @@
     els.settingsBtn = $('settingsBtn');
     els.hideBtn = $('hideBtn');
     if (IS_ANDROID) {
-      els.hideBtn.title = '收起 Navi（留在后台运行）';
+      els.hideBtn.title = '收起为悬浮球';
+      els.hideBtn.setAttribute('aria-label', '收起为悬浮球');
       els.dragHandle.title = 'Navi';
     }
     els.sendBtn = $('sendBtn');

@@ -14,8 +14,11 @@ import com.navi.assistant.ui.MainActivity
 object NaviNotifications {
     const val CHANNEL_SCREEN = "navi_screen"
     const val CHANNEL_BACKGROUND = "navi_background"
+    const val CHANNEL_FLOATING = "navi_floating"
     const val SCREEN_NOTIFICATION_ID = 4201
     const val BACKGROUND_NOTIFICATION_ID = 4202
+    const val TURN_DONE_NOTIFICATION_ID = 4203
+    const val FLOATING_NOTIFICATION_ID = 4204
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -29,6 +32,12 @@ object NaviNotifications {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_BACKGROUND, context.getString(R.string.background_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
                 description = context.getString(R.string.background_channel_name)
+                setShowBadge(false)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_FLOATING, context.getString(R.string.floating_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+                description = context.getString(R.string.floating_channel_desc)
                 setShowBadge(false)
             }
         )
@@ -80,6 +89,27 @@ object NaviNotifications {
         }
     }
 
+    /** 悬浮球前台服务通知：悬浮球显示期间常驻，点击回到对话。 */
+    fun floatingNotification(context: Context): Notification {
+        ensureChannels(context)
+        return NotificationCompat.Builder(context, CHANNEL_FLOATING)
+            .setSmallIcon(R.drawable.ic_stat_navi)
+            .setContentTitle(context.getString(R.string.floating_notification_title))
+            .setContentText(context.getString(R.string.floating_notification_text))
+            .setContentIntent(contentIntent(context))
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    fun cancelFloating(context: Context) {
+        try {
+            context.getSystemService(NotificationManager::class.java)?.cancel(FLOATING_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
     /** 应用在后台时回复完成/失败的提醒；点击回到对话。 */
     fun showTurnFinished(context: Context, ok: Boolean, text: String) {
         ensureChannels(context)
@@ -96,6 +126,4 @@ object NaviNotifications {
         } catch (_: SecurityException) {
         }
     }
-
-    const val TURN_DONE_NOTIFICATION_ID = 4203
 }

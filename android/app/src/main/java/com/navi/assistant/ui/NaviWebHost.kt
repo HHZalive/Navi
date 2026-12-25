@@ -138,6 +138,7 @@ class NaviWebHost(
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
         }
         return try {
+            (activity as? MainActivity)?.suppressBallOnNextLeave = true
             activity.startActivityForResult(intent, REQ_FILE_PICKER)
             true
         } catch (e: Exception) {
