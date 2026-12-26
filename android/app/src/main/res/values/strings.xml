@@ -9,8 +9,6 @@
     <string name="screen_capture_notification_title">Navi 正在读取屏幕</string>
     <string name="screen_capture_notification_text">读取完成后自动停止并关闭本通知</string>
     <string name="background_channel_name">后台运行</string>
-    <string name="background_notification_title">Navi 正在后台运行</string>
-    <string name="background_notification_text">点击回到对话</string>
     <string name="floating_channel_name">悬浮球</string>
     <string name="floating_channel_desc">收起 Navi 后用于保持桌面悬浮球显示</string>
     <string name="floating_notification_title">Navi 悬浮球已开启</string>

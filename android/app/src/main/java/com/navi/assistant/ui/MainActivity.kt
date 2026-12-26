@@ -1,11 +1,14 @@
 package com.navi.assistant.ui
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -36,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var overlayDialog: AlertDialog? = null
     private var pendingCollapseAfterOverlay = false
+    private var awaitingOverlaySettingsReturn = false
     private var overlayMode = false
     private var overlayContentHeightCss = DEFAULT_OVERLAY_HEIGHT_DP
     private var insetLeft = 0
@@ -203,6 +207,10 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "未开启悬浮窗权限，收起时无法显示悬浮球。", Toast.LENGTH_SHORT).show()
             }
         }
+        if (awaitingOverlaySettingsReturn) {
+            awaitingOverlaySettingsReturn = false
+            root.post { requestNotificationPermissionIfNeeded() }
+        }
         try {
             host.webView.evaluateJavascript("window.__naviBridgeEmit && window.__naviBridgeEmit('app:resumed', null);", null)
         } catch (_: Exception) {
@@ -277,11 +285,30 @@ class MainActivity : Activity() {
     }
 
     private fun maybePromptOverlayPermission() {
-        if (isFinishing || Settings.canDrawOverlays(this)) return
+        if (isFinishing) return
+        if (Settings.canDrawOverlays(this)) {
+            requestNotificationPermissionIfNeeded()
+            return
+        }
         val prefs = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_OVERLAY_PROMPTED, false)) return
+        if (prefs.getBoolean(KEY_OVERLAY_PROMPTED, false)) {
+            requestNotificationPermissionIfNeeded()
+            return
+        }
         prefs.edit().putBoolean(KEY_OVERLAY_PROMPTED, true).apply()
         showOverlayPermissionDialog(true)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_NOTIFICATION_PROMPTED, false)) return
+        prefs.edit().putBoolean(KEY_NOTIFICATION_PROMPTED, true).apply()
+        try {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+        } catch (_: Exception) {
+        }
     }
 
     private fun showOverlayPermissionDialog(autoPrompt: Boolean) {
@@ -292,10 +319,14 @@ class MainActivity : Activity() {
             .setMessage(R.string.overlay_permission_message)
             .setPositiveButton(R.string.overlay_permission_go) { _, _ ->
                 pendingCollapseAfterOverlay = !autoPrompt
+                awaitingOverlaySettingsReturn = true
                 openOverlaySettings()
             }
             .setNegativeButton(R.string.overlay_permission_later, null)
-            .setOnDismissListener { overlayDialog = null }
+            .setOnDismissListener {
+                overlayDialog = null
+                if (!awaitingOverlaySettingsReturn) requestNotificationPermissionIfNeeded()
+            }
             .show()
     }
 
@@ -308,7 +339,9 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
             } catch (_: Exception) {
                 pendingCollapseAfterOverlay = false
+                awaitingOverlaySettingsReturn = false
                 Toast.makeText(this, "无法打开悬浮窗权限设置，请到系统设置中手动授权。", Toast.LENGTH_LONG).show()
+                requestNotificationPermissionIfNeeded()
             }
         }
     }
@@ -336,6 +369,7 @@ class MainActivity : Activity() {
         const val EXTRA_FROM_FLOATING_BALL = "from_floating_ball"
         private const val PREFS_UI = "navi_main_ui"
         private const val KEY_OVERLAY_PROMPTED = "overlay_permission_prompted"
+        private const val KEY_NOTIFICATION_PROMPTED = "notification_permission_prompted"
         private const val KEY_OVERLAY_HEIGHT = "overlay_content_height"
         private const val DEFAULT_OVERLAY_HEIGHT_DP = 104
         private const val MIN_OVERLAY_HEIGHT_DP = 56

@@ -21,8 +21,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -39,7 +37,6 @@ data class ScreenContext(
     val appLabel: String,
     val foregroundPackage: String,
     val ocrText: String,
-    val screenshotPath: String,
     val capturedAt: Long,
 )
 
@@ -278,17 +275,6 @@ class ScreenCaptureCoordinator(private val app: NaviApp) {
             val bitmap = withTimeoutOrNull(4500) { frame.await() }
             if (bitmap == null) return ScreenOutcome.Failed("没有在限定时间内取得屏幕画面。")
 
-            // 保存截图到 cacheDir/navi-screen（FileProvider 暴露），供本轮图片附件使用。
-            val shotDir = File(context.cacheDir, "navi-screen").apply { mkdirs() }
-            val shotFile = File(shotDir, "current-screen.jpg")
-            try {
-                shotFile.outputStream().use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 84, out)
-                    out.flush()
-                }
-            } catch (_: Exception) {
-            }
-
             // OCR 在缩小后的副本上运行，控制耗时与内存。
             val ocrText = try {
                 val longest = max(bitmap.width, bitmap.height)
@@ -315,7 +301,6 @@ class ScreenCaptureCoordinator(private val app: NaviApp) {
                 appLabel = fg.first,
                 foregroundPackage = fg.third,
                 ocrText = ocrText,
-                screenshotPath = shotFile.absolutePath,
                 capturedAt = System.currentTimeMillis(),
             )
             return ScreenOutcome.Success(ctx)

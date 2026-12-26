@@ -30,8 +30,6 @@ import kotlin.math.abs
 class AutomationEngine(private val context: Context, private val ownPackage: String) {
 
     private val lastElements = LinkedHashMap<String, AccessibilityNodeInfo>()
-    private var lastWindow: JSONObject? = null
-    private var lastObservation: JSONObject? = null
 
     fun isConnected(): Boolean = NaviAccessibilityService.current() != null
 
@@ -202,7 +200,6 @@ class AutomationEngine(private val context: Context, private val ownPackage: Str
         } catch (_: Exception) {
             JSONObject().put("title", "").put("package", "").put("is_active", true)
         }
-        lastWindow = winObj
         val obs = JSONObject()
             .put("ok", true)
             .put("window", winObj)
@@ -210,7 +207,6 @@ class AutomationEngine(private val context: Context, private val ownPackage: Str
             .put("count", elements.length())
             .put("elapsed_ms", System.currentTimeMillis() - start)
             .put("note", "element_id 只对最新一次观察有效；如果没找到目标控件，可先 desktop_scroll 滚动或 desktop_click 点击坐标，再重新 desktop_observe。")
-        lastObservation = obs
         return obs
     }
 

@@ -2,6 +2,22 @@
 
 本文件按版本号累积记录 Android 端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.15
+
+版本号升至 **1.3.15**（Android `versionCode` 10315）。本次清理 Android 端因来源与权限精简遗留的失效组件，并补齐通知权限申请。
+
+### 修复内容
+
+- 修正主界面选项面板权限行的隐藏逻辑：调整 `quickPermission` 初始化顺序并直接隐藏整行，避免残留空权限下拉框与“设置”按钮。
+- Android 13 及以上在首次启动的悬浮窗权限引导结束后申请通知权限，使后台回复完成通知可用。
+- 清理读屏截图遗留的 `cacheDir/navi-screen/current-screen.jpg` 写入、`screenshotPath` 字段以及 `file_paths.xml` 中无人使用的 `screen` FileProvider 路径。
+- 移除未使用的状态字段 `screenCaptureSupported`、`NaviNotifications.showBackground` / `BACKGROUND_NOTIFICATION_ID` / `cancelBackground` 及对应字符串，清理 `AutomationEngine` 与 `NaviAccessibilityService` 中只写不读的字段。
+
+### 文案与文档
+
+- 更新网络配置注释，改为说明自定义 API 的局域网明文地址放行规则。
+- 修正 README、README.en 与 Android CI 触发路径中仍提到本地模型、权限选项及 `web-catalog.js` 的旧说明，并将 Android 下载文件名改为 `Navi-1.3.15-android.apk`。
+
 ## 1.3.9
 
 版本号升至 **1.3.9**（Android `versionCode` 10309）。本次恢复 Android 悬浮输入框的透明背景，并修复从全屏模式切换到悬浮输入框后上下滑动时输出卡片重复渲染的问题。

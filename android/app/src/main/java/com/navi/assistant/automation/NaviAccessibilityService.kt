@@ -18,14 +18,7 @@ class NaviAccessibilityService : AccessibilityService() {
         instance = WeakReference(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-        val pkg = event.packageName?.toString()
-        if (!pkg.isNullOrEmpty()) {
-            lastPackage = pkg
-            lastEventAt = System.currentTimeMillis()
-        }
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() = Unit
 
@@ -42,12 +35,6 @@ class NaviAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: WeakReference<NaviAccessibilityService>? = null
-
-        @Volatile
-        var lastPackage: String = ""
-
-        @Volatile
-        var lastEventAt: Long = 0
 
         fun current(): NaviAccessibilityService? = instance?.get()
 

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 9+ 默认禁止明文 HTTP。为了连接用户自己填写的局域网本地模型（Ollama / llama.cpp /
-  LM Studio 等通常只提供 http://192.168.x.x:11434/v1），必须允许 cleartext；但只在原生网络层
-  对“本机 / 私有网段 / .local”主机放行（见 net/Net.kt 的 cleartext 拦截器），公网地址一律要求
-  https://，设置页与连接测试会对明文 HTTP 给出显式风险提示。
+  Android 9+ 默认禁止明文 HTTP。自定义 API 可能填写局域网内的 OpenAI 兼容地址
+  （如 http://192.168.x.x:8080/v1），需要允许 cleartext；但只在原生网络层对“本机 / 私有网段 /
+  .local”主机放行（见 net/Net.kt 的 cleartext 拦截器），公网地址一律要求 https://，
+  设置页与连接测试会对明文 HTTP 给出显式风险提示。
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">

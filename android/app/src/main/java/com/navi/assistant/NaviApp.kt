@@ -72,7 +72,6 @@ class NaviApp : Application(), ChatCallbacks {
     fun attachActivity(activity: Activity) {
         activityRef = WeakReference(activity)
         inForeground.set(true)
-        NaviNotifications.cancelBackground(this)
     }
 
     fun detachActivity(activity: Activity) {
@@ -125,7 +124,6 @@ class NaviApp : Application(), ChatCallbacks {
         } catch (_: Exception) {
         }
         NaviNotifications.cancelFloating(this)
-        NaviNotifications.cancelBackground(this)
         try {
             activityRef?.get()?.finishAffinity()
         } catch (_: Exception) {

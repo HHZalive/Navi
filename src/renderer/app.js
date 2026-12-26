@@ -1362,6 +1362,8 @@
     els.clearBtn = $('clearBtn');
     els.settingsBtn = $('settingsBtn');
     els.hideBtn = $('hideBtn');
+    els.quickPermission = $('quickPermission');
+    els.quickManagePermission = $('quickManagePermission');
     if (IS_ANDROID) {
       els.hideBtn.title = '收起为悬浮球';
       els.hideBtn.setAttribute('aria-label', '收起为悬浮球');
@@ -1372,7 +1374,7 @@
       els.optionsBtn.setAttribute('aria-label', '对话选项');
       els.permissionLabel.hidden = true;
       var permRow = els.quickPermission && els.quickPermission.closest ? els.quickPermission.closest('.opt-row') : null;
-      if (permRow) permRow.hidden = true;
+      if (permRow) permRow.style.display = 'none';
     }
     els.sendBtn = $('sendBtn');
     els.quickModel = $('quickModel');
@@ -1381,8 +1383,6 @@
     els.quickModelMenu = $('quickModelMenu');
     els.quickFetchModelsBtn = $('quickFetchModelsBtn');
     els.thinkingSeg = $('thinkingSeg');
-    els.quickPermission = $('quickPermission');
-    els.quickManagePermission = $('quickManagePermission');
     els.quickHint = $('quickHint');
     els.imageViewer = $('imageViewer');
     els.imageViewerImg = $('imageViewerImg');

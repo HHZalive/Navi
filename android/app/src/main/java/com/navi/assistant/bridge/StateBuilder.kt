@@ -16,7 +16,6 @@ object StateBuilder {
             .put("accessibilityEnabled", app.automation.isEnabledInSettings())
             .put("accessibilityConnected", app.automation.isConnected())
             .put("sdkInt", Build.VERSION.SDK_INT)
-            .put("screenCaptureSupported", true)
         return JSONObject()
             .put("name", "Navi")
             .put("version", BuildConfig.VERSION_NAME)

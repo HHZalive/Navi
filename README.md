@@ -20,7 +20,7 @@
 - **GPT 生图**：使用 ChatGPT 网页账号时可以直接让它生图，生成的图片会自动显示在 Navi 对话中（Gemini 网页同理）。
 - **桌面自动化**：在“完全开放”权限下打开“允许操作电脑”，可以指挥 Navi 操作记事本、浏览器、安装程序等窗口。
 - **托盘与全局快捷键**：有托盘时关闭只隐藏到托盘，后台继续运行（Linux 没有托盘宿主时关闭窗口直接退出）；`Ctrl + Alt + J` 或 `Ctrl + Alt + Space` 可随时呼出 / 收起。
-- **Android 手机版（1.3.0 新增，1.3.3 加入悬浮球，1.3.4 改为底部悬浮输入框）**：WebView 复用同一套界面，支持 API 与本地模型、按需读屏、附件与本地 OCR、实验版无障碍界面操作；收起后变为桌面边缘的迷你 Navi 悬浮球，点击悬浮球在屏幕下方弹出输入框，上方仍能看到原来的屏幕；Android 首版不含网页账号额度。
+- **Android 手机版（1.3.0 新增，1.3.3 加入悬浮球，1.3.4 改为底部悬浮输入框）**：WebView 复用同一套界面，仅支持 API 来源、按需读屏、附件与本地 OCR、实验版无障碍界面操作；收起后变为桌面边缘的迷你 Navi 悬浮球，点击悬浮球在屏幕下方弹出输入框，上方仍能看到原来的屏幕；不含本地模型与网页账号额度。
 
 ## 下载与启动
 
@@ -66,7 +66,7 @@ Linux 版与 Windows 版共用界面、AI 来源、权限与对话功能，系�
 
 ### Android（1.3.0 新增，1.3.3 加入悬浮球，1.3.4 改为底部悬浮输入框）
 
-下载 `Navi-1.3.9-android.apk`（Android 8.0 及以上，约 46 MB，包含 arm64-v8a / armeabi-v7a / x86_64 原生库）并传输到手机点击安装；首次安装需在系统设置中允许当前文件管理器或浏览器“安装未知应用”。APK 使用项目自签名证书签名，后续升级需使用同一签名。
+下载 `Navi-1.3.15-android.apk`（Android 8.0 及以上，约 46 MB，包含 arm64-v8a / armeabi-v7a / x86_64 原生库）并传输到手机点击安装；首次安装需在系统设置中允许当前文件管理器或浏览器“安装未知应用”。APK 使用项目自签名证书签名，后续升级需使用同一签名。
 
 - **支持的能力**：仅 API 来源对话；按需读屏（每次弹系统录屏授权，只捕获主屏，并如实说明设备其余屏幕未捕获）；系统文件选择器选取图片/文本文件（原生层复制到应用沙盒，不访问系统文件目录）；ML Kit 本地 OCR（中文、日文、拉丁随包模型）；实验版无障碍界面操作（观察元素、点击、填写并读回校验、滚动、启动应用、等待）；`web_search` 联网查询；后台完成通知；保存图片到相册；CMD 黑白 / DOS 蓝主题切换；收起为屏幕边缘的 Navi 悬浮球（点收起按钮、按返回键或回到桌面后显示可上下拖动并自动贴边的悬浮球，点击悬浮球在屏幕下方弹出悬浮输入框，上方仍能看到原来的屏幕，操作其他页面不会退出输入框）。
 - **不包含**：权限档位与限制区域目录、本地模型、网页账号额度与网页反代（评估见 [docs/ANDROID_WEB_QUOTA_FEASIBILITY.md](docs/ANDROID_WEB_QUOTA_FEASIBILITY.md)）、系统文件访问、窗口置顶、开机自启动、全局快捷键、托盘、`navi_send_image` 以及桌面版的 `desktop_screenshot` / `desktop_key` / `desktop_drag` / `desktop_move` / `desktop_focus` 工具。无障碍界面操作属于实验版，只通过 GitHub Releases 侧载，不上架应用商店。
@@ -176,7 +176,7 @@ NAVI_KEYSTORE_PATH=/path/navi-release.jks NAVI_KEYSTORE_PASSWORD=... NAVI_KEY_AL
 ```
 
 - 打包脚本会清理并校验产物，确保不含 `config.json`、`conversation.json`、日志或 API Key，并检查项目 `LICENSE`、`THIRD_PARTY_NOTICES.md`、Electron 许可与 Chromium 许可文件齐全。
-- Android 的 `syncRendererAssets` 任务在构建时把 `src/renderer` 复制进 APK 的 `assets/web/`；`scripts/gen-android-assets.js` 从 `src/lib/catalog.js`、`web-catalog.js`、`web-search.js` 生成提供方、本地渠道、思考强度、权限选项、提示词与 `web_search` 工具定义，`npm test` 会校验生成物是否与源码同步。CI 配置见 `.github/workflows/android.yml`。
+- Android 的 `syncRendererAssets` 任务在构建时把 `src/renderer` 复制进 APK 的 `assets/web/`；`scripts/gen-android-assets.js` 从 `src/lib/catalog.js`、`web-search.js` 生成 API 提供方、思考强度、Android 默认提示词与 `web_search` 工具定义，`npm test` 会校验生成物是否与源码同步。CI 配置见 `.github/workflows/android.yml`。
 - Linux 烟测无图形会话时：`xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:linux:e2e`；建议同时运行窗口管理器（如 `openbox`），否则活动窗口读取可能为空。CI 配置见 `.github/workflows/linux.yml`。
 - `pack:linux` 会下载 `appimagetool` 到 `~/.cache/navi-pack/`（可用 `NAVI_PACK_CACHE`、`NAVI_APPIMAGETOOL` 覆盖），支持 `--deb-only`、`--appimage-only`；deb 的 `Depends` 由 `dpkg-shlibdeps` 按 Electron 二进制实际依赖生成。
 - 运行 `npm run test:e2e` 前建议先从托盘退出正在运行的 Navi，避免全局快捷键和命名管道被占用；测试数据写在 `.tmp-test-data/`。
@@ -194,8 +194,8 @@ NAVI_KEYSTORE_PATH=/path/navi-release.jks NAVI_KEYSTORE_PASSWORD=... NAVI_KEY_AL
 - Linux 托盘依赖桌面环境的 StatusNotifierWatcher 支持（如 KDE；GNOME 默认不显示托盘图标），没有托盘时关闭按钮直接退出。
 - Linux 桌面自动化首版不接入 AT-SPI 语义树，按窗口截图坐标与键盘操作；画面文字依赖模型读图或系统 Tesseract（需另装 `jpn` 等语言包）。
 - Linux 多显示器混合缩放（各屏 DPI 不同）与真实 GNOME / KDE 桌面环境尚未实机验收。
-- Android 版已在雷电模拟器 9（Android 9 / API 28）验证首次悬浮窗权限引导、启动提示、设置页跳转、点收起按钮/返回键/回到桌面收起为迷你 Navi 悬浮球、拖动贴边、点击悬浮球在屏幕下方弹出悬浮输入框且原屏幕可见、点悬浮框外或按返回键收起为悬浮球、从图标进入全屏、从悬浮框进入设置并返回、输入内容变化时窗口高度调整；真机及其他模拟器上的录屏授权、无障碍节点操作、ML Kit 识别、文件选择、输入法与系统栏适配尚未逐一验证（雷电模拟器 9 的内置输入法无法弹出可见软键盘，软键盘弹出时的悬浮框位置未实测）；读屏只捕获主屏，多屏设备其余屏幕未捕获范围会在上下文里如实说明。
-- Android 首版不含网页账号额度；对话窗口以底部悬浮输入框形式显示在屏幕下方，上方其余区域仍可见并保持原屏幕，暂不支持把整个对话窗口拖到屏幕其他位置常驻；不支持开机自启动、全局快捷键与托盘；无障碍界面操作依赖系统无障碍服务，属于实验能力，仅通过 GitHub Releases 侧载。
+- Android 版已在雷电模拟器 9（Android 9 / API 28）验证首次悬浮窗权限引导、启动提示、设置页跳转、点收起按钮/返回键/回到桌面收起为迷你 Navi 悬浮球、拖动贴边、点击悬浮球在屏幕下方弹出悬浮输入框且原屏幕可见、点收起按钮或按返回键收起为悬浮球、从图标进入全屏、从悬浮框进入设置并返回、输入内容变化时窗口高度调整；真机及其他模拟器上的录屏授权、无障碍节点操作、ML Kit 识别、文件选择、输入法与系统栏适配、Android 13+ 通知权限运行弹窗尚未逐一验证（雷电模拟器 9 的内置输入法无法弹出可见软键盘，软键盘弹出时的悬浮框位置未实测）；读屏只捕获主屏，多屏设备其余屏幕未捕获范围会在上下文里如实说明。
+- Android 版仅支持 API 来源，不含本地模型与网页账号额度；对话窗口以底部悬浮输入框形式显示在屏幕下方，上方其余区域仍可见并保持原屏幕，暂不支持把整个对话窗口拖到屏幕其他位置常驻；不支持开机自启动、全局快捷键与托盘；无障碍界面操作依赖系统无障碍服务，属于实验能力，仅通过 GitHub Releases 侧载。
 - Android APK 内嵌 ML Kit Text Recognition v2（闭源专有 SDK，随包中文/日文/拉丁模型），不适用项目 MIT 许可；详见 `THIRD_PARTY_NOTICES.md` 与 APK 内 `assets/licenses/`。
 
 ## 开源与致谢
