@@ -502,6 +502,132 @@ async function testWebTransportFixes() {
   }
 }
 
+async function testDeepSeekSessionReuse() {
+  section('DeepSeek 网页会话复用与链式续聊');
+  const mock = await startWebMock({ difficulty: 1200 });
+  let persisted = null;
+  const sessionCallbacks = {
+    getDeepSeekSession: () => persisted,
+    setDeepSeekSession: (value) => { persisted = value ? { ...value } : null; },
+  };
+  let service = new WebQuotaService({
+    getToken: () => 'mock-web-token',
+    getCookie: () => 'ds_session_id=unit-cookie',
+    upstreamBase: mock.state.origin,
+    ...sessionCallbacks,
+  });
+  await service.start();
+  const post = (base, key, body) => fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const countCreates = () => mock.state.requests.filter((item) => item.path === '/api/v0/chat_session/create').length;
+  try {
+    const first = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false,
+      messages: [{ role: 'user', content: '第一问' }],
+    });
+    const firstBody = await first.json();
+    const reply1 = firstBody.choices[0].message.content;
+    const c1 = mock.state.completions[0];
+    check(first.status === 200 && c1.chatSessionId === mock.state.sessions[0] && c1.parentMessageId === null && c1.prompt === '第一问', '新对话第一条消息创建一个网页会话，parent_message_id 为 null');
+    check(persisted && persisted.sessionId === c1.chatSessionId && persisted.parentMessageId === c1.responseMessageId && persisted.nextHistoryCount === 2, '首轮成功后记录会话 ID 与 ready 帧返回的 assistant 消息 ID');
+
+    const createsAfterFirst = countCreates();
+    const second = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false,
+      messages: [
+        { role: 'user', content: '第一问' },
+        { role: 'assistant', content: reply1 },
+        { role: 'user', content: '第二问' },
+      ],
+    });
+    const secondBody = await second.json();
+    const c2 = mock.state.completions[1];
+    check(second.status === 200 && c2.chatSessionId === c1.chatSessionId && c2.parentMessageId === c1.responseMessageId, '续聊复用同一个 chat_session_id，并把 parent_message_id 指向上一轮 assistant 消息');
+    check(countCreates() === createsAfterFirst, '续聊不再调用 chat_session/create');
+    check(c2.prompt === '第二问' && !c2.prompt.includes('第一问') && !c2.prompt.includes(reply1), '续聊只发送当前用户消息，不重发之前的对话记录');
+    check(persisted.parentMessageId === c2.responseMessageId && persisted.nextHistoryCount === 4, '续聊成功后推进 parent_message_id 与历史计数');
+
+    const stateless = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false, web_stateless: true,
+      messages: [{ role: 'user', content: '这是连接测试，请只回复：连接成功' }],
+    });
+    await stateless.json();
+    const cTest = mock.state.completions[2];
+    check(cTest.chatSessionId !== c1.chatSessionId && persisted.sessionId === c1.chatSessionId && persisted.parentMessageId === c2.responseMessageId, '连接测试使用独立会话，不改写当前对话的会话状态');
+
+    const third = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false,
+      messages: [
+        { role: 'user', content: '第一问' },
+        { role: 'assistant', content: reply1 },
+        { role: 'user', content: '第二问' },
+        { role: 'assistant', content: secondBody.choices[0].message.content },
+        { role: 'user', content: '第三问' },
+      ],
+    });
+    const thirdBody = await third.json();
+    const c3 = mock.state.completions[3];
+    check(third.status === 200 && c3.chatSessionId === c1.chatSessionId && c3.parentMessageId === c2.responseMessageId && c3.prompt === '第三问', '第三轮继续复用同一网页会话并推进父消息');
+    check(persisted.nextHistoryCount === 6, '第三轮后历史计数更新为 6');
+
+    await service.stop();
+    service = new WebQuotaService({
+      getToken: () => 'mock-web-token',
+      getCookie: () => 'ds_session_id=unit-cookie',
+      upstreamBase: mock.state.origin,
+      ...sessionCallbacks,
+    });
+    await service.start();
+    const fourth = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false,
+      messages: [
+        { role: 'user', content: '第一问' },
+        { role: 'assistant', content: reply1 },
+        { role: 'user', content: '第二问' },
+        { role: 'assistant', content: secondBody.choices[0].message.content },
+        { role: 'user', content: '第三问' },
+        { role: 'assistant', content: thirdBody.choices[0].message.content },
+        { role: 'user', content: '第四问' },
+      ],
+    });
+    await fourth.json();
+    const c4 = mock.state.completions[4];
+    check(fourth.status === 200 && c4.chatSessionId === c1.chatSessionId && c4.parentMessageId === c3.responseMessageId && c4.prompt === '第四问', '重启后沿用持久化的会话 ID 与父消息，继续同一网页会话');
+
+    const createsBeforeNew = countCreates();
+    const fresh = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false,
+      messages: [{ role: 'user', content: '新的对话' }],
+    });
+    const freshBody = await fresh.json();
+    const cFresh = mock.state.completions[5];
+    check(fresh.status === 200 && cFresh.chatSessionId !== c1.chatSessionId && cFresh.parentMessageId === null && cFresh.prompt === '新的对话' && countCreates() === createsBeforeNew + 1, '开始新对话时新建网页会话，parent_message_id 重置为 null');
+
+    mock.state.forceBizError = { code: 40000, msg: 'invalid chat session', httpStatus: 200 };
+    const createsBeforeRecover = countCreates();
+    const recovered = await post(service.baseUrl, service.clientKey, {
+      model: 'deepseek-web-default', stream: false,
+      messages: [
+        { role: 'user', content: '新的对话' },
+        { role: 'assistant', content: freshBody.choices[0].message.content },
+        { role: 'user', content: '失效后继续' },
+      ],
+    });
+    const recoveredBody = await recovered.json();
+    const failedAttempt = mock.state.completions[6];
+    const retried = mock.state.completions[7];
+    check(recovered.status === 200 && failedAttempt.chatSessionId === cFresh.chatSessionId && failedAttempt.parentMessageId === cFresh.responseMessageId && failedAttempt.prompt === '失效后继续', '会话失效时先按原会话续聊一次');
+    check(retried.chatSessionId !== cFresh.chatSessionId && retried.parentMessageId === null && retried.prompt.includes('新的对话') && retried.prompt.includes('失效后继续') && countCreates() === createsBeforeRecover + 1, '会话失效后新建网页会话并携带完整历史重试一次');
+    check(recoveredBody.choices[0].message.content === '你好，网页额度已接通。' && persisted.sessionId === retried.chatSessionId && persisted.parentMessageId === retried.responseMessageId, '兜底重试成功后记录新会话，后续可继续复用');
+  } finally {
+    await service.stop();
+    await mock.close();
+  }
+}
+
 function testStore() {
   section('配置存储：令牌加密、网页来源校验与原有 API 来源隔离');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'navi-web-store-'));
@@ -548,6 +674,12 @@ function testStore() {
     check(wrongVendorModel.ok === false && /GPT/.test(wrongVendorModel.error), '模型与所选网页服务不匹配时拒绝保存');
     store.clearWebAuth('claude');
     check(!store.hasWebAuth('claude') && store.hasWebAuth('gemini') && store.hasWebAuth('gpt') && store.hasWebAuth('deepseek'), '退出一个网页服务不会清除其他网页账号');
+    store.setDeepSeekSession({ sessionId: 'mock-session-9', parentMessageId: 12, nextHistoryCount: 4 });
+    const reloaded = new Store({ dataDir: dir, crypto }).init();
+    const persistedSession = reloaded.getDeepSeekSession();
+    check(persistedSession && persistedSession.sessionId === 'mock-session-9' && persistedSession.parentMessageId === 12 && persistedSession.nextHistoryCount === 4, 'DeepSeek 网页会话状态随对话持久化，重启后可继续复用');
+    reloaded.clearConversation();
+    check(reloaded.getDeepSeekSession() === null && reloaded.getConversation().messages.length === 0, '新建对话会清除已保存的 DeepSeek 网页会话状态');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -604,6 +736,7 @@ function testExternalLoginHelpers() {
 async function main() {
   await testPowAndParsing();
   await testProxy();
+  await testDeepSeekSessionReuse();
   await testMoreProviders();
   await testWebTransportFixes();
   testStore();

@@ -43,6 +43,7 @@ async function startWebMock(options = {}) {
     exp: options.exp || 1798000000,
     saltSeq: 0,
     sessionSeq: 0,
+    messageSeq: 0,
     requests: [],
     sessions: [],
     completions: [],
@@ -255,13 +256,19 @@ async function startWebMock(options = {}) {
         && Number.isSafeInteger(answer.answer)
         && powDigest(prefix, answer.answer) === answer.challenge,
       );
+      const requestMessageId = state.messageSeq + 1;
+      const responseMessageId = state.messageSeq + 2;
+      state.messageSeq = responseMessageId;
       const record = {
         answer,
         validPow,
         chatSessionId: body.chat_session_id,
+        parentMessageId: body.parent_message_id === undefined ? null : body.parent_message_id,
         modelType: body.model_type,
         prompt: body.prompt,
         thinkingEnabled: body.thinking_enabled,
+        requestMessageId,
+        responseMessageId,
         body,
       };
       state.completions.push(record);
@@ -291,12 +298,12 @@ async function startWebMock(options = {}) {
           state.aborts += 1;
         }
       });
-      sse(res, 'ready', { response_message_id: 'mock-response', request_message_id: 'mock-request', model_type: body.model_type || 'default' });
+      sse(res, 'ready', { response_message_id: responseMessageId, request_message_id: requestMessageId, model_type: body.model_type || 'default' });
       sse(res, '', {
         o: 'SET',
         v: {
           response: {
-            message_id: 'mock-response',
+            message_id: responseMessageId,
             role: 'ASSISTANT',
             thinking_enabled: Boolean(body.thinking_enabled),
             fragments: [

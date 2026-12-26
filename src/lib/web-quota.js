@@ -95,6 +95,31 @@ function buildWebPrompt(messages) {
   return sections.join('\n\n');
 }
 
+function lastUserMessageIndex(messages) {
+  for (let i = (messages || []).length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!msg || msg.role !== 'user') continue;
+    if (contentToText(msg.content).trim()) return i;
+  }
+  return -1;
+}
+
+function countHistoryBefore(messages, lastUserIndex) {
+  let count = 0;
+  for (let i = 0; i < lastUserIndex; i += 1) {
+    const msg = messages[i];
+    if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue;
+    if (!contentToText(msg.content).trim()) continue;
+    count += 1;
+  }
+  return count;
+}
+
+function latestUserPrompt(messages, lastUserIndex) {
+  if (lastUserIndex < 0) return '';
+  return contentToText(messages[lastUserIndex].content).trim();
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -183,6 +208,9 @@ class WebQuotaService {
     this.geminiChat = typeof options.geminiChat === 'function' ? options.geminiChat : null;
     this.refreshSession = typeof options.refreshSession === 'function' ? options.refreshSession : null;
     this.getDeepSeekClientVersion = typeof options.getDeepSeekClientVersion === 'function' ? options.getDeepSeekClientVersion : (() => '');
+    this.getDeepSeekSession = typeof options.getDeepSeekSession === 'function' ? options.getDeepSeekSession : null;
+    this.setDeepSeekSession = typeof options.setDeepSeekSession === 'function' ? options.setDeepSeekSession : null;
+    this.deepseekSessionFallback = null;
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
     this.fetchImpls = options.fetchImpls && typeof options.fetchImpls === 'object' ? options.fetchImpls : {};
     this.server = null;
@@ -242,6 +270,29 @@ class WebQuotaService {
     const header = String(req.headers.authorization || '');
     const match = /^Bearer\s+(.+)$/i.exec(header);
     return Boolean(match && secureEqual(match[1].trim(), this.clientKey));
+  }
+
+  _getDeepSeekSession() {
+    if (this.getDeepSeekSession) {
+      try {
+        const saved = this.getDeepSeekSession();
+        return saved && typeof saved === 'object' ? saved : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    return this.deepseekSessionFallback;
+  }
+
+  _setDeepSeekSession(session) {
+    if (this.getDeepSeekSession || this.setDeepSeekSession) {
+      this.deepseekSessionFallback = null;
+      if (this.setDeepSeekSession) {
+        try { this.setDeepSeekSession(session || null); } catch (_) { /* ignore */ }
+      }
+      return;
+    }
+    this.deepseekSessionFallback = session || null;
   }
 
   async _handle(req, res) {
@@ -313,6 +364,29 @@ class WebQuotaService {
       try { cookie = String((await this.getCookie(vendor)) || ''); } catch (_) { cookie = ''; }
     }
     const upstreamBase = this.upstreamBases[vendor] || (vendor === 'deepseek' ? this.upstreamBase : '') || undefined;
+    const statelessDeepSeek = vendor === 'deepseek' && body.web_stateless === true;
+    const lastUserIdx = lastUserMessageIndex(messages);
+    const priorHistoryCount = countHistoryBefore(messages, lastUserIdx);
+    const latestPrompt = latestUserPrompt(messages, lastUserIdx);
+    let sessionId = null;
+    let parentMessageId = null;
+    let outgoingPrompt = prompt;
+    if (vendor === 'deepseek' && !statelessDeepSeek) {
+      const saved = this._getDeepSeekSession();
+      if (saved
+        && typeof saved.sessionId === 'string' && saved.sessionId
+        && saved.parentMessageId !== undefined && saved.parentMessageId !== null
+        && saved.nextHistoryCount === priorHistoryCount
+        && priorHistoryCount > 0
+        && latestPrompt) {
+        sessionId = saved.sessionId;
+        parentMessageId = saved.parentMessageId;
+        outgoingPrompt = latestPrompt;
+      } else {
+        // 新对话或历史与当前网页会话不连续时，丢弃旧会话记录，下一轮重新建会话。
+        this._setDeepSeekSession(null);
+      }
+    }
     let adapter;
     const buildAdapter = () => {
       if (vendor === 'deepseek') {
@@ -359,6 +433,7 @@ class WebQuotaService {
     });
     let headersSent = false;
     let started = false;
+    let emitted = false;
     const sendStreamHeaders = () => {
       if (headersSent || res.writableEnded || res.destroyed) return;
       headersSent = true;
@@ -394,31 +469,39 @@ class WebQuotaService {
       }
       const chatRequest = {
         model: modelId,
-        prompt,
+        prompt: outgoingPrompt,
         thinkingEnabled,
         reasoningEffort: thinkingLevel,
         signal: controller.signal,
         onReasoningDelta: (delta) => {
           if (!delta) return;
           if (!stream) return;
+          emitted = true;
           startStream();
           if (started) writeChunk(chunk({ reasoning_content: delta }));
         },
         onTextDelta: (delta) => {
           if (!delta) return;
           if (!stream) return;
+          emitted = true;
           startStream();
           if (started) writeChunk(chunk({ content: delta }));
         },
       };
       let result;
       let refreshedAuth = false;
+      let retriedSession = false;
       while (true) {
         try {
-          result = await adapter.chat(chatRequest);
+          result = await adapter.chat({
+            ...chatRequest,
+            prompt: outgoingPrompt,
+            sessionId: sessionId || undefined,
+            parentMessageId: sessionId ? parentMessageId : null,
+          });
           break;
         } catch (err) {
-          if (!refreshedAuth && vendor === 'deepseek' && err && err.code === 'WEB_AUTH_REQUIRED'
+          if (!emitted && !refreshedAuth && vendor === 'deepseek' && err && err.code === 'WEB_AUTH_REQUIRED'
             && this.refreshSession && !controller.signal.aborted) {
             refreshedAuth = true;
             let refreshed = null;
@@ -435,11 +518,35 @@ class WebQuotaService {
               continue;
             }
           }
+          if (!emitted && !retriedSession && vendor === 'deepseek' && !statelessDeepSeek
+            && err && err.code === 'WEB_SESSION_EXPIRED' && !controller.signal.aborted) {
+            retriedSession = true;
+            this._setDeepSeekSession(null);
+            sessionId = null;
+            parentMessageId = null;
+            outgoingPrompt = prompt;
+            continue;
+          }
           throw err;
         }
       }
+      const rememberDeepSeekTurn = () => {
+        if (vendor !== 'deepseek' || statelessDeepSeek) return;
+        const resultSessionId = result && typeof result.sessionId === 'string' ? result.sessionId : sessionId;
+        const responseMessageId = result ? result.responseMessageId : null;
+        if (resultSessionId && responseMessageId !== null && responseMessageId !== undefined) {
+          this._setDeepSeekSession({
+            sessionId: resultSessionId,
+            parentMessageId: responseMessageId,
+            nextHistoryCount: priorHistoryCount + 2,
+          });
+        } else {
+          this._setDeepSeekSession(null);
+        }
+      };
       if (stream) {
         if (controller.signal.aborted || res.destroyed) return;
+        rememberDeepSeekTurn();
         startStream();
         if (!started) return;
         writeChunk(chunk({}, result.finishReason || 'stop'));
@@ -448,6 +555,7 @@ class WebQuotaService {
         return;
       }
       if (controller.signal.aborted || res.destroyed) return;
+      rememberDeepSeekTurn();
       const message = { role: 'assistant', content: result.text.trim() ? result.text : result.reasoning };
       if (result.reasoning) message.reasoning_content = result.reasoning;
       sendJson(res, 200, {

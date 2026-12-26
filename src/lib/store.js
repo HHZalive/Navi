@@ -87,6 +87,21 @@ function isValidHttpUrl(value) {
   }
 }
 
+function normalizeDeepSeekSession(value) {
+  if (!value || typeof value !== 'object') return null;
+  const sessionId = typeof value.sessionId === 'string' ? value.sessionId.trim() : '';
+  const parent = value.parentMessageId;
+  const parentValid = (typeof parent === 'number' && Number.isFinite(parent))
+    || (typeof parent === 'string' && Boolean(parent.trim()));
+  const nextHistoryCount = Number(value.nextHistoryCount);
+  if (!sessionId || !parentValid || !Number.isInteger(nextHistoryCount) || nextHistoryCount <= 0) return null;
+  return {
+    sessionId,
+    parentMessageId: typeof parent === 'string' ? parent.trim() : parent,
+    nextHistoryCount,
+  };
+}
+
 class Store {
   constructor({ dataDir, crypto }) {
     this.dataDir = dataDir;
@@ -94,7 +109,7 @@ class Store {
     this.configPath = path.join(dataDir, 'config.json');
     this.conversationPath = path.join(dataDir, 'conversation.json');
     this.config = null;
-    this.conversation = { messages: [] };
+    this.conversation = { messages: [], deepseekSession: null };
     this.corruptBackups = [];
   }
 
@@ -249,7 +264,8 @@ class Store {
         return copy;
       })
       .slice(-MAX_MESSAGES);
-    this.conversation = { messages };
+    const deepseekSession = normalizeDeepSeekSession(loaded && loaded.deepseekSession);
+    this.conversation = { messages, deepseekSession };
     if (changed) this.saveConversation();
   }
 
@@ -262,6 +278,7 @@ class Store {
     atomicWriteJson(this.conversationPath, {
       version: 2,
       messages: this.conversation.messages,
+      deepseekSession: this.conversation.deepseekSession || null,
     });
   }
 
@@ -578,8 +595,19 @@ class Store {
     this.saveConversation();
   }
 
+  getDeepSeekSession() {
+    return this.conversation.deepseekSession || null;
+  }
+
+  setDeepSeekSession(session) {
+    this.conversation.deepseekSession = normalizeDeepSeekSession(session);
+    this.saveConversation();
+    return this.conversation.deepseekSession;
+  }
+
   clearConversation() {
     this.conversation.messages = [];
+    this.conversation.deepseekSession = null;
     this.saveConversation();
   }
 

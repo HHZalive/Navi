@@ -212,6 +212,8 @@ async function main() {
     }, cardsBeforeImage, { timeout: 20000 });
     const imageCalls = mock.state.completions.slice(completionsBeforeImage);
     check(imageCalls.length === 1 && !imageCalls[0].body.tools && imageCalls[0].prompt.includes('[本地图片：web-image.png]') && imageCalls[0].prompt.includes('不接收原始图片画面'), '网页图片附件只注入本地 OCR 文本说明，不发送 image_url 和 tools');
+    check(imageCalls.length === 1 && imageCalls[0].chatSessionId === chatCalls[0].chatSessionId && imageCalls[0].parentMessageId === chatCalls[0].responseMessageId, '第二轮对话复用同一 DeepSeek 网页会话并接在上一轮 assistant 消息之后');
+    check(imageCalls.length === 1 && !imageCalls[0].prompt.includes('网页账号你好') && !imageCalls[0].prompt.includes('你好，网页额度已接通'), '第二轮对话只发送当前用户消息，不把上一轮记录拼进 prompt');
     const convBeforeLogout = readJson(path.join(DATA_DIR, 'conversation.json'));
     const assistantCount = convBeforeLogout.messages.length;
 

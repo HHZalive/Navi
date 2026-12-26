@@ -329,6 +329,12 @@ function bizErrorFrom(data, status = 200) {
       code: 'WEB_RATE_LIMIT',
     });
   }
+  if (/invalid\s+chat\s+session|chat\s+session\s+(?:not\s+found|expired|invalid)|chat_session_id.{0,4}(?:无效|不存在|已过期|非法)|会话.{0,8}(?:无效|不存在|已过期)/i.test(detail)) {
+    return webError('DeepSeek 网页会话已失效，请重新发送消息。', {
+      status: 502,
+      code: 'WEB_SESSION_EXPIRED',
+    });
+  }
   return webError(`DeepSeek 网页接口返回错误（${String(code)}）${detail ? `：${detail}` : '，请稍后重试。'}`, {
     status: 502,
     code: 'WEB_UPSTREAM',
@@ -693,13 +699,15 @@ class DeepSeekWebAdapter {
     const signal = options.signal;
     if (signal && signal.aborted) throw abortError();
 
-    const sessionId = await this._createSession(signal);
+    const providedSessionId = typeof options.sessionId === 'string' ? options.sessionId.trim() : '';
+    const sessionId = providedSessionId || await this._createSession(signal);
+    const parentMessageId = options.parentMessageId === undefined ? null : options.parentMessageId;
     const challenge = await this._getPow(signal);
     const answer = await solvePow(challenge, { signal, yieldEvery: options.yieldEvery });
     const powHeader = buildPowHeaderValue(challenge, answer);
     const body = {
       chat_session_id: sessionId,
-      parent_message_id: null,
+      parent_message_id: parentMessageId,
       model_type: model.modelType || model.model,
       prompt,
       ref_file_ids: [],
@@ -746,6 +754,13 @@ class DeepSeekWebAdapter {
     }
 
     const state = new DeepSeekResponseState();
+    const normalizeMessageId = (value) => {
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      return null;
+    };
+    let requestMessageId = null;
+    let responseMessageId = null;
     const parser = new SseParser((frame) => {
       const eventName = String(frame.event || '').trim().toLowerCase();
       let payload = {};
@@ -761,8 +776,24 @@ class DeepSeekWebAdapter {
           payload = frame.data;
         }
       }
+      if (eventName === 'ready') {
+        if (payload && typeof payload === 'object') {
+          const nextResponseId = normalizeMessageId(payload.response_message_id);
+          if (nextResponseId !== null) responseMessageId = nextResponseId;
+          const nextRequestId = normalizeMessageId(payload.request_message_id);
+          if (nextRequestId !== null) requestMessageId = nextRequestId;
+        }
+        return;
+      }
       if (!eventName || eventName === 'delta' || eventName === 'message') {
         if (payload && typeof payload === 'object') {
+          if (responseMessageId === null && payload.v && typeof payload.v === 'object') {
+            const snapshot = payload.v.response;
+            const snapshotId = snapshot && typeof snapshot === 'object'
+              ? normalizeMessageId(snapshot.message_id !== undefined ? snapshot.message_id : snapshot.id)
+              : null;
+            if (snapshotId !== null) responseMessageId = snapshotId;
+          }
           const diff = state.apply(payload);
           if (diff.reasoningDelta && typeof options.onReasoningDelta === 'function') options.onReasoningDelta(diff.reasoningDelta);
           if (diff.answerDelta && typeof options.onTextDelta === 'function') options.onTextDelta(diff.answerDelta);
@@ -804,7 +835,7 @@ class DeepSeekWebAdapter {
           : String((payload && (payload.message || payload.msg || payload.content)) || '未知错误');
         state.errorMessage = `DeepSeek 网页对话失败：${message.slice(0, 400)}`;
       }
-      // ready / title / update_* 等事件与正文无关，直接忽略。
+      // title / update_* 等事件与正文无关，直接忽略。
     });
 
     const reader = res.body.getReader();
@@ -842,6 +873,9 @@ class DeepSeekWebAdapter {
       finishReason: state.finishReason,
       model: model.id,
       usage: null,
+      sessionId,
+      requestMessageId,
+      responseMessageId,
     };
   }
 }

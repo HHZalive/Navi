@@ -2,6 +2,29 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.12
+
+版本号升至 **1.3.12**。本次修复 DeepSeek 网页对话每轮都新建网页会话并重发全部历史记录的问题。
+
+### 一、DeepSeek 网页会话复用
+
+- `src/lib/deepseek-web.js` 的 `DeepSeekWebAdapter.chat()` 支持传入已有 `sessionId` 与 `parentMessageId`；已有会话续聊时不再调用 `/api/v0/chat_session/create`，并在 `chat/completion` 请求中把 `parent_message_id` 指向上一条 assistant 消息。
+- 解析 DeepSeek SSE 首帧 `event: ready` 的 `response_message_id`、`request_message_id`（并在缺少 ready 帧时从响应快照的 `message_id` 兜底），随回复返回给反代记录下一轮父消息。
+- `src/lib/web-quota.js` 判断当前请求是否与已保存的 DeepSeek 网页会话连续：新对话首条消息创建网页会话并发送完整 prompt；同一对话的后续消息复用同一个 `chat_session_id`、携带上一条 assistant 消息 ID，仅发送本轮用户消息，不再把历史对话拼进 prompt。
+- 连接测试请求使用独立的临时网页会话，不改写当前对话的会话状态；新建对话、历史不连续或会话失效时清除旧会话记录，其中会话失效会自动新建会话并携带完整历史重试一次。
+
+### 二、会话状态持久化
+
+- `src/lib/store.js` 在 `conversation.json` 中保存 DeepSeek 会话 ID、最后一条 assistant 消息 ID 与已对齐的历史消息数；Navi 重启后同一对话仍可继续复用原网页会话，点击新建对话时清除。
+
+### 三、测试与文档
+
+- 扩展 `tests/web-mock.js`：DeepSeek 模拟接口返回数值型 `response_message_id` / `request_message_id`，并记录 `parent_message_id` 供断言。
+- 扩展 `tests/web-quota.test.js`：覆盖新建会话、连续多轮复用同一会话且不重发历史、连接测试隔离、重启后沿用持久化会话、新对话重建会话与会话失效兜底重试；`tests/e2e-web.js` 增加界面链路上第二轮对话复用同一会话的断言。
+- 更新 `README.md` 与 `README.en.md` 的 Windows 下载包名为 `Navi-1.3.12-win32-x64.zip`；版本号同步至 1.3.12。
+
+---
+
 ## 1.3.11
 
 版本号升至 **1.3.11**。本次修复 DeepSeek 网页账号登录令牌在页面轮换后失效的问题，调整 DeepSeek 网页客户端版本号读取，并修复 Windows 测试数据目录隔离。

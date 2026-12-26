@@ -377,6 +377,7 @@ async function streamChat({
   tools = null,
   toolChoice = 'auto',
   idleTimeoutMs = 120000,
+  extraBody = null,
 }) {
   if (!baseUrl) throw new Error('尚未填写接口地址，请先打开设置。');
   if (!model) throw new Error('尚未填写模型名称，请先打开设置。');
@@ -388,6 +389,7 @@ async function streamChat({
     stream: true,
     ...buildThinkingPayload(providerId, thinking, model, localOptions),
   };
+  if (extraBody && isPlainObject(extraBody)) mergePlainObjects(body, extraBody);
   if (String(providerId || '') === 'local' || String(providerId || '') === 'llamacpp') {
     mergePlainObjects(body, buildLocalPayload(localOptions));
   }
@@ -579,9 +581,18 @@ async function listModels({ baseUrl, apiKey = '', signal, providerId = '' }) {
   }
 }
 
-async function testChat({ baseUrl, model, apiKey = '', signal, providerId = '', localOptions = null }) {
+async function testChat({ baseUrl, model, apiKey = '', signal, providerId = '', localOptions = null, webStateless = false }) {
   const messages = [{ role: 'user', content: '这是连接测试，请只回复：连接成功' }];
-  const result = await streamChat({ baseUrl, model, apiKey, messages, signal, providerId, localOptions });
+  const result = await streamChat({
+    baseUrl,
+    model,
+    apiKey,
+    messages,
+    signal,
+    providerId,
+    localOptions,
+    extraBody: webStateless ? { web_stateless: true } : null,
+  });
   return { text: result.text.trim(), model: result.model };
 }
 

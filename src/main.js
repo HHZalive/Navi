@@ -2546,6 +2546,7 @@ async function handleTestProvider(draft) {
       signal: controller.signal,
       providerId,
       localOptions: p.localOptions || null,
+      webStateless: item.kind === 'web',
     });
     const engineLabel = item.kind === 'local' && p.localOptions && LOCAL_ENGINE_MAP[p.localOptions.engine]
       ? `（${LOCAL_ENGINE_MAP[p.localOptions.engine].name}）`
@@ -2839,6 +2840,8 @@ async function bootstrap() {
       geminiChat: isTestMode ? null : (options) => (webAccount ? webAccount.chatWithGeminiWeb(options) : Promise.reject(new Error('Gemini 网页会话尚未就绪'))),
       refreshSession: (vendor) => (vendor === 'deepseek' && webAccount ? webAccount.refreshDeepSeekSession() : null),
       getDeepSeekClientVersion: () => (webAccount ? webAccount.getDeepSeekClientVersion() : ''),
+      getDeepSeekSession: () => store.getDeepSeekSession(),
+      setDeepSeekSession: (session) => store.setDeepSeekSession(session),
       fetchImpls: webProxyFetch ? { claude: webProxyFetch, gemini: webProxyFetch } : {},
     });
     await webQuota.start();
