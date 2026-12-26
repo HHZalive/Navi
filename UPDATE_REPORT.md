@@ -2,6 +2,26 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.14
+
+版本号升至 **1.3.14**。本次修复网页反代改为系统浏览器登录后失效的 DeepSeek 客户端版本捕获，并同步残留的旧登录文案与说明。
+
+### 一、恢复 DeepSeek x-client-version 捕获
+
+- `src/lib/external-login.js` 在外部浏览器登录时通过 CDP 附着 DeepSeek 页面并启用 `Network` 监听，从 `chat.deepseek.com/api/*` 请求头捕获有效的 `x-client-version`，随登录凭据回调返回；无法捕获或值不合法时继续使用适配器默认版本号。
+- `src/lib/web-account.js` 在 DeepSeek 外部登录保存凭据时写入捕获到的客户端版本，供 `src/lib/web-quota.js` 创建适配器时使用，避免 1.3.11 的版本捕获逻辑在生产环境停用。
+
+### 二、同步旧登录文案与文档
+
+- `src/main.js`、`src/lib/web-quota.js`、`src/lib/deepseek-web.js` 中提示用户点击“登录网页账号”的残留文案改为“系统浏览器登录”，与设置页按钮一致。
+- `README.md` 与 `README.en.md` 的已知限制改为 DeepSeek / GPT / Claude / Gemini 均需使用系统浏览器登录，并同步更新下载包名为 `Navi-1.3.14-win32-x64.zip`。
+
+### 三、测试
+
+- `tests/web-quota.test.js` 增加外部浏览器 CDP 捕获 DeepSeek `x-client-version` 的断言，覆盖 API 请求头、非 API 请求过滤与非法值过滤；`npm test` 全部通过。
+
+---
+
 ## 1.3.13
 
 版本号升至 **1.3.13**。本次将网页反代的登录统一改为外部浏览器，并移除生产环境 DeepSeek 的内置浏览器隐藏刷新。

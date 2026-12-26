@@ -1,7 +1,7 @@
 {
   "name": "navi-assistant",
   "productName": "Navi",
-  "version": "1.3.13",
+  "version": "1.3.14",
   "description": "常驻桌面的复古终端风格 AI 助手 Navi（CMD 黑白 / DOS 蓝两套主题可切换）：支持 11 个 AI 来源（含自定义 API）、完全开放/限制区域/仅限聊天三档权限、默认按需读取的整屏屏幕感知与多显示器截图、图片/文件读取，内置多部署渠道与推理参数可调的“本地模型”、登录自己的 GPT / Claude / Gemini / DeepSeek 网页账号使用网页额度的本机回环反代，以及窗口级观察、UIA 语义控件操作与全屏/窗口截图兜底的桌面自动化能力。1.2.0 起支持 Linux 桌面（X11 / XWayland，AppImage 与 deb），1.3.0 起新增 Android 手机版（Android 8.0+，WebView 界面 + Kotlin 原生层，仅支持 API 来源、按需读屏、系统选择器附件、实验版无障碍界面操作与悬浮球/悬浮输入框；不访问系统文件，不含权限档位、本地模型与网页账号额度）。",
   "main": "src/main.js",
   "private": true,

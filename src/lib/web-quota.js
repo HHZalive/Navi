@@ -357,7 +357,7 @@ class WebQuotaService {
     let token = '';
     try { token = String(this.getToken(vendor) || ''); } catch (_) { token = ''; }
     if (!token) {
-      throw localHttpError(`尚未登录 ${vendorInfo.name} 网页账号，请在 Navi 设置中选择该服务并点击“登录网页账号”。`, 401, 'WEB_AUTH_REQUIRED');
+      throw localHttpError(`尚未登录 ${vendorInfo.name} 网页账号，请在 Navi 设置中选择该服务并点击“系统浏览器登录”。`, 401, 'WEB_AUTH_REQUIRED');
     }
     let cookie = '';
     if (this.getCookie) {

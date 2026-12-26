@@ -691,7 +691,7 @@ class DeepSeekWebAdapter {
     const prompt = String(options.prompt || '').trim();
     if (!prompt) throw webError('请求中没有可发送给网页模型的文字内容。', { status: 400, code: 'WEB_EMPTY_PROMPT' });
     if (!this.token) {
-      throw webError('尚未登录 DeepSeek 网页账号，请在 Navi 设置中点击“登录网页账号”。', {
+      throw webError('尚未登录 DeepSeek 网页账号，请在 Navi 设置中点击“系统浏览器登录”。', {
         status: 401,
         code: 'WEB_AUTH_REQUIRED',
       });

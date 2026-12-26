@@ -108,6 +108,17 @@ function mapSameSite(value) {
   return 'unspecified';
 }
 
+function headerValue(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = String(name || '').toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (String(key).toLowerCase() !== target) continue;
+    const raw = headers[key];
+    return Array.isArray(raw) ? String(raw[0] || '') : String(raw || '');
+  }
+  return '';
+}
+
 function toElectronCookie(cookie) {
   if (!cookie || !cookie.name || typeof cookie.value !== 'string') return null;
   const name = String(cookie.name);
@@ -195,7 +206,13 @@ class CdpClient {
         } catch (_) {
           return;
         }
-        if (!message || typeof message.id !== 'number') return;
+        if (!message || typeof message !== 'object') return;
+        if (typeof message.id !== 'number') {
+          if (typeof message.method === 'string' && typeof this.onEvent === 'function') {
+            try { this.onEvent(message); } catch (_) { /* ignore */ }
+          }
+          return;
+        }
         const waiter = this.pending.get(message.id);
         if (!waiter) return;
         this.pending.delete(message.id);
@@ -321,6 +338,7 @@ class ExternalLoginSession {
     this.pageSessionId = '';
     this.lastToken = '';
     this.tokenStableSince = 0;
+    this.clientVersion = '';
   }
 
   async start() {
@@ -364,6 +382,7 @@ class ExternalLoginSession {
     }
     if (this.closing || this.finalized) throw new Error('系统浏览器登录会话已关闭');
     this.cdp = new CdpClient(wsUrl);
+    this.cdp.onEvent = (message) => this._handleCdpEvent(message);
     await this.cdp.connect();
     this.running = true;
     this.timer = setInterval(() => { this._poll().catch(() => {}); }, this.pollInterval);
@@ -438,7 +457,28 @@ class ExternalLoginSession {
       // DeepSeek 以 localStorage 中的 userToken 为主要凭据，Cookie 读取失败不阻塞登录保存。
       relevant = [];
     }
-    await this._acceptCredential(relevant, { token: page.token, href: page.href || '' });
+    await this._acceptCredential(relevant, {
+      token: page.token,
+      href: page.href || '',
+      clientVersion: this.clientVersion,
+    });
+  }
+
+  _handleCdpEvent(message) {
+    if (!message || typeof message.method !== 'string') return;
+    if (!this.vendor || this.vendor.authKind !== 'localStorage') return;
+    if (message.method !== 'Network.requestWillBeSent' && message.method !== 'Network.requestWillBeSentExtraInfo') return;
+    const params = message.params || {};
+    const headers = (params.request && params.request.headers) || params.headers || {};
+    const value = headerValue(headers, 'x-client-version').trim();
+    if (!value || !/^[0-9A-Za-z._-]{1,32}$/.test(value)) return;
+    const url = String((params.request && params.request.url) || '');
+    if (message.method === 'Network.requestWillBeSent') {
+      let origin = '';
+      try { origin = new URL(this.loginUrl).origin; } catch (_) { origin = ''; }
+      if (origin && !url.startsWith(origin + '/api/')) return;
+    }
+    this.clientVersion = value;
   }
 
   async _acceptCredential(cookies, info) {
@@ -483,6 +523,9 @@ class ExternalLoginSession {
     if (!sessionId) return null;
     this.pageTargetId = target.targetId;
     this.pageSessionId = sessionId;
+    try {
+      await this.cdp.send('Network.enable', {}, CONNECT_TIMEOUT_MS, sessionId);
+    } catch (_) { /* 无法捕获请求头时继续使用适配器默认版本号 */ }
     return { targetId: target.targetId, sessionId };
   }
 

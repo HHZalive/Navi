@@ -784,6 +784,19 @@ async function testExternalLoginHelpers() {
     externalDeepSeek.closing = true;
     externalDeepSeek._finalize();
   };
+  externalDeepSeek._handleCdpEvent({
+    method: 'Network.requestWillBeSent',
+    params: { request: { url: 'https://chat.deepseek.com/api/v0/users/current', headers: { 'X-Client-Version': '2.11.0' } } },
+  });
+  externalDeepSeek._handleCdpEvent({
+    method: 'Network.requestWillBeSent',
+    params: { request: { url: 'https://chat.deepseek.com/static/app.js', headers: { 'x-client-version': '9.9.9' } } },
+  });
+  externalDeepSeek._handleCdpEvent({
+    method: 'Network.requestWillBeSent',
+    params: { request: { url: 'https://chat.deepseek.com/api/v0/users/current', headers: { 'x-client-version': 'bad value!' } } },
+  });
+  check(externalDeepSeek.clientVersion === '2.11.0', '外部浏览器登录时从 DeepSeek API 请求头捕获有效的 x-client-version，忽略非 API 请求与非法值');
   try {
     await externalDeepSeek._poll();
     check(captured.length === 0 && externalDeepSeek.lastToken === 'ds-first-token', '外部浏览器首次读到 DeepSeek userToken 后等待令牌稳定');
@@ -800,9 +813,10 @@ async function testExternalLoginHelpers() {
     check(externalDeepSeek.lastToken === 'ds-rotated-token' && captured.length === 0, '官网轮换 userToken 后重新计时，避免保存旧令牌');
     await sleep(80);
     await externalDeepSeek._poll();
-    check(captured.length === 1 && captured[0].info.token === 'ds-rotated-token' && captured[0].cookies.length === 1 && captured[0].cookies[0].name === 'ds_session_id', '令牌稳定后回调收到 DeepSeek userToken 与导入的 Cookie');
+    check(captured.length === 1 && captured[0].info.token === 'ds-rotated-token' && captured[0].info.clientVersion === '2.11.0' && captured[0].cookies.length === 1 && captured[0].cookies[0].name === 'ds_session_id', '令牌稳定后回调收到 DeepSeek userToken、捕获的初始客户端版本号与导入的 Cookie');
     check(commands.some((item) => item.method === 'Target.attachToTarget' && item.params.flatten === true)
-      && commands.some((item) => item.method === 'Runtime.evaluate' && item.sessionId === 'cdp-page-session'), '通过系统浏览器页面目标的 CDP 会话读取 localStorage');
+      && commands.some((item) => item.method === 'Network.enable' && item.sessionId === 'cdp-page-session')
+      && commands.some((item) => item.method === 'Runtime.evaluate' && item.sessionId === 'cdp-page-session'), '通过系统浏览器页面目标的 CDP 会话启用网络监听并读取 localStorage');
     check(externalDeepSeek.running === false, '外部浏览器登录完成后关闭登录会话');
   } finally {
     externalDeepSeek._finalize();

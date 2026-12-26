@@ -29,7 +29,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.3.13-win32-x64.zip` and extract it:
+Download `Navi-1.3.14-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -186,7 +186,7 @@ NAVI_KEYSTORE_PATH=/path/navi-release.jks NAVI_KEYSTORE_PASSWORD=... NAVI_KEY_AL
 ## Known Limitations
 
 - Single conversation only, no multi-session list; clicking `+` clears the current conversation.
-- Web quota depends on the official web structure and login state; GPT / Claude / Gemini require logging in with local Chrome or Edge (Linux supports Chrome / Chromium / Edge / Brave, or `NAVI_EXTERNAL_BROWSER`). It does not operate the computer and, apart from image generation by ChatGPT / Gemini web itself, supports only text and OCR of image text. If official APIs or page structures change, the corresponding adapter may need updating.
+- Web quota depends on the official web structure and login state; DeepSeek / GPT / Claude / Gemini require logging in with local Chrome / Edge / Chromium (Linux supports Chrome / Chromium / Edge / Brave, or `NAVI_EXTERNAL_BROWSER`). It does not operate the computer and, apart from image generation by ChatGPT / Gemini web itself, supports only text and OCR of image text. If official APIs or page structures change, the corresponding adapter may need updating.
 - Self-drawn or game interfaces without accessibility controls fall back to screenshot-coordinate clicks, which may still miss if the screen changes quickly or elements are small.
 - Windows: elevated windows (UAC prompts) and the Windows lock screen cannot be controlled by Navi running with normal privileges.
 - Windows: not code-signed; some restricted environments may show SmartScreen or antivirus warnings.

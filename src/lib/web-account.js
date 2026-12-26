@@ -138,7 +138,7 @@ class WebAccountManager {
     if (!/^https?:$/i.test(parsed.protocol)) return { ok: false, error: '网页登录地址必须使用 http 或 https。' };
 
     // 全部网页服务统一使用系统浏览器登录：内置 Chromium 访问官网登录页容易被判定为
-// 不安全环境，GPT / Claude / Gemini 的 Google 登录也会被内嵌浏览器拦截。
+    // 不安全环境，GPT / Claude / Gemini 的 Google 登录也会被内嵌浏览器拦截。
     // 登录完成后把 Cookie（DeepSeek 另含 localStorage userToken）导入独立分区复用。
     if (this.useExternalLogin) {
       if (options.forceFresh) {
@@ -269,6 +269,8 @@ class WebAccountManager {
           await this._importExternalCookies(vendor, cookies, { requireCookies: vendor.authKind !== 'localStorage' });
           if (vendor.id === 'deepseek') {
             if (!token) throw new Error('未能从系统浏览器读取 DeepSeek 登录令牌。');
+            const clientVersion = String((info && info.clientVersion) || '').trim();
+            if (/^[0-9A-Za-z._-]{1,32}$/.test(clientVersion)) this.deepSeekClientVersion = clientVersion;
             this.deepSeekNeedsLogin = false;
             this._stopDeepSeekRefreshTimer();
             await this.onToken(vendor.id, token);

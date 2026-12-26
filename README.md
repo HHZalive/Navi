@@ -28,7 +28,7 @@
 
 ### Windows
 
-下载 `Navi-1.3.13-win32-x64.zip` 并解压：
+下载 `Navi-1.3.14-win32-x64.zip` 并解压：
 
 1. 双击根目录的 `Navi.exe` 启动（会自动转交给 `%LOCALAPPDATA%\Navi\` 下的安装副本）。
 2. 首次使用点窗口右侧的齿轮打开设置，选择 AI 来源并填写配置，点“测试连接”后“保存并应用”。
@@ -185,7 +185,7 @@ NAVI_KEYSTORE_PATH=/path/navi-release.jks NAVI_KEYSTORE_PASSWORD=... NAVI_KEY_AL
 ## 已知限制
 
 - 目前是单一对话，没有多会话列表；点 `+` 会清空当前对话。
-- 网页额度依赖官方网页结构与登录态，GPT / Claude / Gemini 需要用本机 Chrome 或 Edge 登录（Linux 支持 Chrome / Chromium / Edge / Brave，可用 `NAVI_EXTERNAL_BROWSER` 指定）；不操作电脑，除 ChatGPT / Gemini 网页自身生图外，仅支持文字与读图 OCR 文字。若官方接口或页面结构变化，可能需要更新对应适配器。
+- 网页额度依赖官方网页结构与登录态，DeepSeek / GPT / Claude / Gemini 都需要用本机 Chrome / Edge / Chromium 登录（Linux 支持 Chrome / Chromium / Edge / Brave，可用 `NAVI_EXTERNAL_BROWSER` 指定）；不操作电脑，除 ChatGPT / Gemini 网页自身生图外，仅支持文字与读图 OCR 文字。若官方接口或页面结构变化，可能需要更新对应适配器。
 - 没有可访问性控件的自绘/游戏界面会退回截图坐标点击，仍可能因画面变化快或元素太小而点偏。
 - Windows：管理员权限窗口（UAC 提权界面）和 Windows 锁屏界面无法被普通权限的 Navi 操作。
 - Windows：未做代码签名；部分受限环境可能会提示 SmartScreen 或安全软件警告。

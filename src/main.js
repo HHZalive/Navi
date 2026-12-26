@@ -2524,7 +2524,7 @@ async function handleTestProvider(draft) {
     if (item.kind === 'web') {
       webVendor = getDraftWebVendor(draft);
       if (!webQuota || !webQuota.baseUrl) return { ok: false, message: '网页额度反代服务未启动，请重新启动 Navi 后再试。' };
-      if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, message: `请先点击“登录网页账号”，登录自己选中的 ${webVendor.name} 网页账号。` };
+      if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, message: `请先点击“系统浏览器登录”，登录自己选中的 ${webVendor.name} 网页账号。` };
     } else {
       if (!p.baseUrl) return { ok: false, message: '请先填写接口地址。' };
       if (!isValidHttpUrl(p.baseUrl)) return { ok: false, message: '接口地址需要以 http:// 或 https:// 开头。' };
@@ -2576,7 +2576,7 @@ async function handleListModels(draft) {
   if (item.kind === 'web') {
     const webVendor = getDraftWebVendor(draft);
     if (!webQuota || !webQuota.baseUrl) return { ok: false, error: '网页额度反代服务未启动，请重新启动 Navi 后再试。' };
-    if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, error: `请先点击“登录网页账号”，登录自己的 ${webVendor.name} 网页账号。` };
+    if (!store.hasWebAuth(webVendor.id) || !store.getWebAuthToken(webVendor.id)) return { ok: false, error: `请先点击“系统浏览器登录”，登录自己的 ${webVendor.name} 网页账号。` };
     return { ok: true, models: getWebVendorModels(webVendor.id).map((model) => model.id) };
   } else {
     if (!p.baseUrl) return { ok: false, error: '请先填写接口地址。' };
