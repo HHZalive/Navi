@@ -2837,6 +2837,8 @@ async function bootstrap() {
       upstreamBases: testUpstreams,
       gptChat: (options) => (webAccount ? webAccount.chatWithGptWeb(options) : Promise.reject(new Error('ChatGPT 网页会话尚未就绪'))),
       geminiChat: isTestMode ? null : (options) => (webAccount ? webAccount.chatWithGeminiWeb(options) : Promise.reject(new Error('Gemini 网页会话尚未就绪'))),
+      refreshSession: (vendor) => (vendor === 'deepseek' && webAccount ? webAccount.refreshDeepSeekSession() : null),
+      getDeepSeekClientVersion: () => (webAccount ? webAccount.getDeepSeekClientVersion() : ''),
       fetchImpls: webProxyFetch ? { claude: webProxyFetch, gemini: webProxyFetch } : {},
     });
     await webQuota.start();
@@ -2856,11 +2858,20 @@ async function bootstrap() {
     testLoginUrls,
     testAppUrls,
     pollInterval: isTestMode ? 300 : 800,
+    deepseekRefreshIntervalMs: isTestMode
+      ? (process.env.NAVI_E2E_WEB_REFRESH_INTERVAL_MS ? Number(process.env.NAVI_E2E_WEB_REFRESH_INTERVAL_MS) : 0)
+      : undefined,
     resolveProxy: proxyResolver ? (() => proxyResolver.resolve()) : null,
     onToken: async (vendor, token) => {
       const changed = store.setWebAuthToken(vendor, token);
       if (changed) broadcastSettingsChanged();
       return changed;
+    },
+    onAuthExpired: (vendor) => {
+      if (vendor === 'deepseek' && store.hasWebAuth('deepseek')) {
+        store.clearWebAuth('deepseek');
+        broadcastSettingsChanged();
+      }
     },
     onError: (err) => logError('webAccount', err),
   });
@@ -2870,6 +2881,7 @@ async function bootstrap() {
   } catch (err) {
     logError('webAccount.proxy', err);
   }
+  if (store.hasWebAuth('deepseek')) webAccount.scheduleDeepSeekRefresh();
 
   registerIpc();
   // 先判断系统托盘是否可用：没有 StatusNotifierWatcher 的 Linux 桌面保留任务栏入口，不隐藏到托盘。

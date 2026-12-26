@@ -55,8 +55,12 @@ async function waitText(page, selector, pattern, timeout = 15000) {
 async function main() {
   fs.rmSync(TMP_ROOT, { recursive: true, force: true });
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const mock = await startWebMock({ difficulty: 3500 });
-  const login = await startLoginMock({ token: 'mock-web-token' });
+  const mock = await startWebMock({ difficulty: 3500, token: 'ds-rotated-token' });
+  const login = await startLoginMock({
+    token: 'ds-first-token',
+    rotatedToken: 'ds-rotated-token',
+    rotateAfterMs: 700,
+  });
   let app = null;
   let stderr = '';
   try {
@@ -124,15 +128,15 @@ async function main() {
     check(status.includes('已登录') && (await settings.locator('#webLogoutBtn').isVisible()), '登录成功后自动回到设置页显示已登录并出现退出按钮');
     await shot(settings, '02-web-logged-in.png');
     check((await settings.locator('#webLoginBtn').innerText()).includes('切换账号'), '再次打开登录窗口可用于切换账号');
-    await loginWindow.waitForEvent('close', { timeout: 5000 }).catch(() => {});
-    check(loginWindow.isClosed(), '检测到新令牌后自动关闭登录窗口');
+    await loginWindow.waitForEvent('close', { timeout: 8000 }).catch(() => {});
+    check(loginWindow.isClosed(), '检测到新令牌并等待页面稳定后自动关闭登录窗口');
     const cfgAfterLogin = readJson(path.join(DATA_DIR, 'config.json'));
     const diskAfterLogin = fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8');
-    check(cfgAfterLogin.providers.web.webAuthEnc.startsWith('safe:') && !diskAfterLogin.includes('mock-web-token') && cfgAfterLogin.providers.web.apiKeyEnc === '', '网页令牌经 safeStorage 加密落盘，原 apiKeyEnc 未放置网页令牌');
+    check(cfgAfterLogin.providers.web.webAuthEnc.startsWith('safe:') && !diskAfterLogin.includes('ds-first-token') && !diskAfterLogin.includes('ds-rotated-token') && cfgAfterLogin.providers.web.apiKeyEnc === '', '网页令牌经 safeStorage 加密落盘，原 apiKeyEnc 未放置网页令牌');
     const parts = fs.existsSync(path.join(DATA_DIR, 'Partitions')) ? fs.readdirSync(path.join(DATA_DIR, 'Partitions')) : [];
     check(parts.some((name) => name.toLowerCase().includes('navi-web-deepseek')), '登录页使用独立持久化分区（Partitions/navi-web-deepseek）');
     const safeAfterLogin = await app.evaluate(() => global.__daTest.getState());
-    check(!JSON.stringify(safeAfterLogin).includes('mock-web-token') && safeAfterLogin.settings.providers.web.web.loggedIn === true, '主进程返回给渲染器的状态只含登录布尔值，不含令牌');
+    check(!JSON.stringify(safeAfterLogin).includes('ds-rotated-token') && safeAfterLogin.settings.providers.web.web.loggedIn === true, '主进程返回给渲染器的状态只含登录布尔值，不含令牌');
 
     console.log('\n■ 获取网页模型与测试连接');
     await settings.click('#fetchModelsBtn');
@@ -149,7 +153,7 @@ async function main() {
       throw err;
     }
     check(status.includes('网页账号额度') && status.includes('连接成功'), '测试连接实际经本机反代与 PoW 调通模拟网页接口');
-    check(mock.state.completions.length === 1 && mock.state.completions[0].validPow && mock.state.completions[0].answer.answer === mock.state.challengeAnswer, '模拟上游收到正确求解的 PoW 与有效 Bearer 会话令牌');
+    check(mock.state.completions.length === 1 && mock.state.completions[0].validPow && mock.state.completions[0].answer.answer === mock.state.challengeAnswer, '模拟上游收到正确求解的 PoW 与登录页轮换后的 Bearer 令牌');
 
     console.log('\n■ 保存并切换，在悬浮框完成真实调用链');
     await settings.click('#saveBtn');

@@ -362,7 +362,12 @@ async function startWebMock(options = {}) {
 }
 
 function startLoginMock(options = {}) {
-  const state = { token: options.token || 'mock-web-token', requests: [] };
+  const state = {
+    token: options.token || 'mock-web-token',
+    rotatedToken: options.rotatedToken || options.token || 'mock-web-token',
+    rotateAfterMs: Number(options.rotateAfterMs) > 0 ? Number(options.rotateAfterMs) : 0,
+    requests: [],
+  };
   const server = http.createServer((req, res) => {
     state.requests.push({ url: req.url, method: req.method });
     if (req.url === '/favicon.ico') {
@@ -375,7 +380,11 @@ function startLoginMock(options = {}) {
       '<body><h1>模拟网页登录入口</h1><p>自动化测试：不连接真实账号。</p>',
       '<script>localStorage.setItem("userToken", JSON.stringify({ value: ',
       JSON.stringify(state.token),
-      ', __version: "1" }));</script></body></html>',
+      ', __version: "1" }));',
+      state.rotateAfterMs > 0
+        ? `setTimeout(() => { localStorage.setItem("userToken", JSON.stringify({ value: ${JSON.stringify(state.rotatedToken)}, __version: "2" })); }, ${state.rotateAfterMs});`
+        : '',
+      '</script></body></html>',
     ].join('');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(html);

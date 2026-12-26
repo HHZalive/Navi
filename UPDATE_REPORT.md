@@ -2,6 +2,33 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.11
+
+版本号升至 **1.3.11**。本次修复 DeepSeek 网页账号登录令牌在页面轮换后失效的问题，调整 DeepSeek 网页客户端版本号读取，并修复 Windows 测试数据目录隔离。
+
+### 一、DeepSeek 网页登录状态保持
+
+- DeepSeek 网页在页面启动或重载后会轮换 `localStorage.userToken`，旧令牌随即被服务端判定失效。`src/lib/web-account.js` 的 DeepSeek 登录窗口改为持续轮询令牌，每次变化都保存新值；等待页面加载完成且令牌稳定后再自动关闭，避免保存刚被轮换掉的旧令牌。
+- 手动关闭登录窗口前补读一次当前页面的 `userToken`；已登录时打开“切换账号”窗口只同步页面轮换出的新令牌，不自动关闭窗口。
+- 新增 DeepSeek 后台会话同步：存在已保存登录态时，每 4 小时用隐藏窗口加载 DeepSeek 登录分区的官方页面，读取并保存页面轮换后的令牌；确认页面跳回登录页且没有令牌时，清除本地失效登录态。主进程启动时也会为已登录的 DeepSeek 安排同步。
+- `src/lib/web-quota.js` 在 DeepSeek 请求返回 `WEB_AUTH_REQUIRED`（401 / 40003）时触发一次会话同步，取得新令牌后重建适配器并重试一次；未取得新令牌时返回原有登录失效提示。
+
+### 二、DeepSeek 网页客户端版本号
+
+- `src/lib/web-account.js` 从登录页发往 `chat.deepseek.com/api/*` 的请求头中捕获 `x-client-version`，供 `src/lib/deepseek-web.js` 的适配器使用；默认版本由 `2.0.0` 更新为 `2.10.2`。
+
+### 三、Windows 测试数据目录隔离
+
+- `src/platform/windows/index.js` 的 `resolveDataDir` 支持 `DESKTOP_ASSISTANT_DATA_DIR`，使 Windows 端到端测试与 Linux 一样使用独立数据目录，不读写用户现有的 `%APPDATA%\Navi` 数据。
+
+### 四、测试与文档
+
+- 扩展 `tests/web-mock.js` 与 `tests/e2e-web.js`：模拟登录页在登录后轮换 `userToken`，验证登录窗口等待稳定并保存轮换后的令牌，且后续测试连接与对话可用。
+- 扩展 `tests/web-quota.test.js`：覆盖 DeepSeek 令牌失效时同步并重试一次，以及 `x-client-version` 默认值与登录页捕获值透传；`tests/platform-linux.test.js` 增加 Windows 数据目录环境变量隔离检查。
+- 更新 `README.md` 与 `README.en.md` 的 Windows 下载包名为 `Navi-1.3.11-win32-x64.zip`；版本号同步至 1.3.11。
+
+---
+
 ## 1.3.10
 
 版本号升至 **1.3.10**。本次为桌面端文件附件增加办公文档文字提取，避免 `.docx` 等压缩容器文档被当作二进制内容交给模型。

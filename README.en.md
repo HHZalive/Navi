@@ -29,7 +29,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.3.10-win32-x64.zip` and extract it:
+Download `Navi-1.3.11-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".

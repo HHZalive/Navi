@@ -181,6 +181,8 @@ class WebQuotaService {
     this.upstreamBases = options.upstreamBases && typeof options.upstreamBases === 'object' ? options.upstreamBases : {};
     this.gptChat = typeof options.gptChat === 'function' ? options.gptChat : null;
     this.geminiChat = typeof options.geminiChat === 'function' ? options.geminiChat : null;
+    this.refreshSession = typeof options.refreshSession === 'function' ? options.refreshSession : null;
+    this.getDeepSeekClientVersion = typeof options.getDeepSeekClientVersion === 'function' ? options.getDeepSeekClientVersion : (() => '');
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
     this.fetchImpls = options.fetchImpls && typeof options.fetchImpls === 'object' ? options.fetchImpls : {};
     this.server = null;
@@ -312,19 +314,30 @@ class WebQuotaService {
     }
     const upstreamBase = this.upstreamBases[vendor] || (vendor === 'deepseek' ? this.upstreamBase : '') || undefined;
     let adapter;
-    if (vendor === 'deepseek') {
-      adapter = new DeepSeekWebAdapter({ origin: upstreamBase, token, cookie, fetchImpl: this.fetchImpls.deepseek || this.fetchImpl });
-    } else if (vendor === 'claude') {
-      adapter = new ClaudeWebAdapter({ origin: upstreamBase, cookie, fetchImpl: this.fetchImpls.claude || this.fetchImpl });
-    } else if (vendor === 'gemini') {
-      if (this.geminiChat) adapter = { chat: this.geminiChat };
-      else adapter = new GeminiWebAdapter({ origin: upstreamBase, cookie, fetchImpl: this.fetchImpls.gemini || this.fetchImpl });
-    } else if (vendor === 'gpt') {
-      if (!this.gptChat) throw localHttpError('ChatGPT 网页会话管理器尚未就绪，请重新启动 Navi 后再试。', 503, 'WEB_GPT_UNAVAILABLE');
-      adapter = { chat: this.gptChat };
-    } else {
+    const buildAdapter = () => {
+      if (vendor === 'deepseek') {
+        return new DeepSeekWebAdapter({
+          origin: upstreamBase,
+          token,
+          cookie,
+          clientVersion: this.getDeepSeekClientVersion(),
+          fetchImpl: this.fetchImpls.deepseek || this.fetchImpl,
+        });
+      }
+      if (vendor === 'claude') {
+        return new ClaudeWebAdapter({ origin: upstreamBase, cookie, fetchImpl: this.fetchImpls.claude || this.fetchImpl });
+      }
+      if (vendor === 'gemini') {
+        if (this.geminiChat) return { chat: this.geminiChat };
+        return new GeminiWebAdapter({ origin: upstreamBase, cookie, fetchImpl: this.fetchImpls.gemini || this.fetchImpl });
+      }
+      if (vendor === 'gpt') {
+        if (!this.gptChat) throw localHttpError('ChatGPT 网页会话管理器尚未就绪，请重新启动 Navi 后再试。', 503, 'WEB_GPT_UNAVAILABLE');
+        return { chat: this.gptChat };
+      }
       throw localHttpError(`暂不支持网页服务“${vendor}”。`, 400, 'WEB_VENDOR_UNSUPPORTED');
-    }
+    };
+    adapter = buildAdapter();
     const controller = new AbortController();
     const onClientClose = () => {
       if (!res.writableEnded) controller.abort();
@@ -379,7 +392,7 @@ class WebQuotaService {
         }, 15000);
         if (typeof heartbeat.unref === 'function') heartbeat.unref();
       }
-      const result = await adapter.chat({
+      const chatRequest = {
         model: modelId,
         prompt,
         thinkingEnabled,
@@ -397,7 +410,34 @@ class WebQuotaService {
           startStream();
           if (started) writeChunk(chunk({ content: delta }));
         },
-      });
+      };
+      let result;
+      let refreshedAuth = false;
+      while (true) {
+        try {
+          result = await adapter.chat(chatRequest);
+          break;
+        } catch (err) {
+          if (!refreshedAuth && vendor === 'deepseek' && err && err.code === 'WEB_AUTH_REQUIRED'
+            && this.refreshSession && !controller.signal.aborted) {
+            refreshedAuth = true;
+            let refreshed = null;
+            try { refreshed = await this.refreshSession('deepseek'); } catch (_) { refreshed = null; }
+            const nextToken = typeof refreshed === 'string'
+              ? refreshed
+              : String((refreshed && refreshed.token) || '');
+            if (nextToken && nextToken !== token) {
+              token = nextToken;
+              if (this.getCookie) {
+                try { cookie = String((await this.getCookie(vendor)) || ''); } catch (_) { cookie = ''; }
+              }
+              adapter = buildAdapter();
+              continue;
+            }
+          }
+          throw err;
+        }
+      }
       if (stream) {
         if (controller.signal.aborted || res.destroyed) return;
         startStream();

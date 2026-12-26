@@ -25,7 +25,10 @@ function isDirWritable(dir) {
   }
 }
 
-function resolveDataDir({ appDataRoot, localBase, execPath, isPackaged, migrate = () => false } = {}) {
+function resolveDataDir({ appDataRoot, localBase, execPath, isPackaged, env = process.env, migrate = () => false } = {}) {
+  if (env && env.DESKTOP_ASSISTANT_DATA_DIR) {
+    return { dir: path.resolve(env.DESKTOP_ASSISTANT_DATA_DIR), migrated: false };
+  }
   const base = localBase || path.join(process.env.LOCALAPPDATA || '', '');
   const roaming = path.join(appDataRoot, APP_NAME);
   const local = path.join(base, APP_NAME, 'data');

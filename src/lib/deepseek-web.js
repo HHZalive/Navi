@@ -14,6 +14,7 @@ const DEEPSEEK_USER_AGENT = require('./user-agent').chromeUserAgent(BROWSER_CHRO
 const DEEPSEEK_SESSION_PATH = '/api/v0/chat_session/create';
 const DEEPSEEK_POW_PATH = '/api/v0/chat/create_pow_challenge';
 const DEEPSEEK_COMPLETION_PATH = '/api/v0/chat/completion';
+const DEEPSEEK_DEFAULT_CLIENT_VERSION = '2.10.2';
 
 const { WEB_MODEL_MAP } = require('./web-catalog');
 const DEEPSEEK_WEB_MODELS = ['deepseek-web-default', 'deepseek-web-expert'].map((id) => WEB_MODEL_MAP[id]);
@@ -591,6 +592,8 @@ class DeepSeekWebAdapter {
     this.origin = String(options.origin || DEEPSEEK_WEB_ORIGIN).replace(/\/+$/, '');
     this.token = String(options.token || '');
     this.cookie = String(options.cookie || '');
+    const version = String(options.clientVersion || '').trim();
+    this.clientVersion = /^[0-9A-Za-z._-]{1,32}$/.test(version) ? version : DEEPSEEK_DEFAULT_CLIENT_VERSION;
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
     if (typeof this.fetchImpl !== 'function') throw new Error('当前 Node.js 环境不支持 fetch。');
   }
@@ -604,7 +607,7 @@ class DeepSeekWebAdapter {
       Referer: `${DEEPSEEK_WEB_ORIGIN}/`,
       'User-Agent': DEEPSEEK_USER_AGENT,
       'x-client-platform': 'web',
-      'x-client-version': '2.0.0',
+      'x-client-version': this.clientVersion,
       'x-client-locale': 'zh_CN',
       'x-client-timezone-offset': String(new Date().getTimezoneOffset()),
       ...(this.cookie ? { Cookie: this.cookie } : {}),

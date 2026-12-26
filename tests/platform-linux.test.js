@@ -94,6 +94,15 @@ try {
       migrate: () => false,
     });
     check(w.dir === path.join(root, 'winAppData', 'Navi'), 'Windows 数据目录仍优先 %APPDATA%\\Navi');
+    const wIsolated = windowsPlatform.resolveDataDir({
+      appDataRoot: path.join(root, 'winAppData'),
+      localBase: path.join(root, 'winLocal'),
+      execPath: path.join(root, 'app', 'Navi.exe'),
+      isPackaged: false,
+      env: { DESKTOP_ASSISTANT_DATA_DIR: path.join(root, 'winCustom') },
+      migrate: () => false,
+    });
+    check(wIsolated.dir === path.join(root, 'winCustom'), 'Windows 也遵循 DESKTOP_ASSISTANT_DATA_DIR 隔离数据目录');
   }
 
   console.log('■ Linux 开机自启（XDG autostart）');

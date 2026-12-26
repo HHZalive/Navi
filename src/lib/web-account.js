@@ -25,11 +25,20 @@ const EXTERNAL_LOGIN_VENDORS = new Set(['gpt', 'claude', 'gemini']);
 const CHROME_MAJOR = process.versions.chrome ? String(process.versions.chrome).split('.')[0] : '131';
 const BROWSER_USER_AGENT = require('./user-agent').chromeUserAgent(CHROME_MAJOR);
 const READ_TOKEN_SCRIPT = '(() => { try { return localStorage.getItem("userToken") || ""; } catch (_) { return ""; } })()';
+const AUTO_CLOSE_MS = 650;
+// DeepSeek 网页启动后会刷新一次 localStorage.userToken，旧令牌随即失效。
+// 登录与后台刷新都必须等令牌稳定后再关闭窗口，避免保存到刚被轮换掉的旧令牌。
+const DEEPSEEK_STABLE_MS = 2200;
+const DEEPSEEK_REFRESH_STABLE_MS = 2200;
+const DEEPSEEK_REFRESH_TIMEOUT_MS = 15000;
+const DEEPSEEK_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const DEEPSEEK_API_URL_PATTERN = 'https://chat.deepseek.com/api/*';
 
 class WebAccountManager {
   constructor(options = {}) {
     this.onToken = typeof options.onToken === 'function' ? options.onToken : async () => false;
     this.onError = typeof options.onError === 'function' ? options.onError : () => {};
+    this.onAuthExpired = typeof options.onAuthExpired === 'function' ? options.onAuthExpired : () => {};
     this.pollInterval = Number.isInteger(options.pollInterval) && options.pollInterval >= 200 ? options.pollInterval : 800;
     this.testLoginUrl = options.isTestMode && options.testLoginUrl ? String(options.testLoginUrl) : '';
     this.testLoginUrls = options.isTestMode && options.testLoginUrls && typeof options.testLoginUrls === 'object' ? options.testLoginUrls : {};
@@ -45,6 +54,19 @@ class WebAccountManager {
     this.loginOrigin = '';
     this.timer = null;
     this.scanning = false;
+    this.closeTimer = null;
+    this.closeFinishing = null;
+    this.allowCloseWindow = null;
+    this.windowLastToken = '';
+    this.windowLoginFlowSeen = false;
+    this.deepseekRefreshIntervalMs = Number.isFinite(options.deepseekRefreshIntervalMs) && options.deepseekRefreshIntervalMs >= 0
+      ? options.deepseekRefreshIntervalMs
+      : DEEPSEEK_REFRESH_INTERVAL_MS;
+    this.deepSeekRefreshTimer = null;
+    this.deepSeekRefreshPromise = null;
+    this.deepSeekNeedsLogin = false;
+    this.deepSeekClientVersion = '';
+    this.headerCapturePartitions = new Set();
     this.gptPage = new ChatGptWebPage({
       partition: this.partition('gpt'),
       getAppUrl: () => this._appUrl(WEB_VENDOR_MAP.gpt),
@@ -136,10 +158,13 @@ class WebAccountManager {
       }
       this.closeWindow();
     }
+    const hadSavedAuth = Boolean(options.forceFresh);
+    if (id === 'deepseek') this._stopDeepSeekRefreshTimer();
     this._closeExternal();
     const partition = this.partition(id);
     const ses = session.fromPartition(partition);
     try { ses.setUserAgent(BROWSER_USER_AGENT); } catch (_) { /* ignore */ }
+    if (id === 'deepseek') this._installHeaderCapture(ses, partition);
     const win = new BrowserWindow({
       width: 1120,
       height: 780,
@@ -162,6 +187,11 @@ class WebAccountManager {
     this.vendorId = id;
     this.loginOrigin = parsed.origin;
     this.scanning = false;
+    this.closeFinishing = null;
+    this.allowCloseWindow = null;
+    this.closeTimer = null;
+    this.windowLastToken = '';
+    this.windowLoginFlowSeen = !hadSavedAuth;
     win.setMenuBarVisibility(false);
     win.webContents.setWindowOpenHandler(({ url }) => this._popupOptions(url, partition));
     win.webContents.on('will-navigate', (event, url) => {
@@ -176,13 +206,31 @@ class WebAccountManager {
       win.show();
       win.focus();
     });
+    win.on('close', (event) => {
+      if (win.isDestroyed() || this.allowCloseWindow === win) return;
+      const vendor = this._vendor(this.vendorId);
+      if (!vendor || vendor.authKind !== 'localStorage') return;
+      // 用户手动关闭登录窗口前再同步一次页面里的 userToken，避免
+      // DeepSeek 刚轮换出的新令牌还没被轮询读到就丢掉。
+      event.preventDefault();
+      if (this.closeFinishing === win) return;
+      this.closeFinishing = win;
+      this._clearCloseTimer();
+      this._syncAndClose(win).catch(() => {
+        if (this.closeFinishing === win) this.closeFinishing = null;
+      });
+    });
     win.on('closed', () => {
       if (this.window === win) {
         this.window = null;
         this.vendorId = '';
         this.loginOrigin = '';
         this._stopTimer();
+        this._clearCloseTimer();
+        this.windowLastToken = '';
       }
+      if (this.closeFinishing === win) this.closeFinishing = null;
+      if (this.allowCloseWindow === win) this.allowCloseWindow = null;
     });
     this._stopTimer();
     this.timer = setInterval(check, this.pollInterval);
@@ -300,9 +348,30 @@ class WebAccountManager {
     }
   }
 
-  async _readCredential(vendor, currentUrl) {
+  _installHeaderCapture(ses, partition) {
+    if (!ses || !ses.webRequest || this.headerCapturePartitions.has(partition)) return;
+    this.headerCapturePartitions.add(partition);
+    try {
+      ses.webRequest.onBeforeSendHeaders({ urls: [DEEPSEEK_API_URL_PATTERN] }, (details, callback) => {
+        const headers = details && details.requestHeaders ? details.requestHeaders : {};
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() !== 'x-client-version') continue;
+          const value = String(headers[key] || '').trim();
+          if (value && value.length <= 32) this.deepSeekClientVersion = value;
+        }
+        callback({ requestHeaders: headers });
+      });
+    } catch (_) { /* 捕获网页端版本失败时继续使用适配器默认值 */ }
+  }
+
+  getDeepSeekClientVersion() {
+    return this.deepSeekClientVersion || '';
+  }
+
+  async _readCredential(vendor, currentUrl, win = this.window) {
     if (vendor.authKind === 'localStorage') {
-      const raw = await this.window.webContents.executeJavaScript(READ_TOKEN_SCRIPT, true);
+      if (!win || win.isDestroyed()) return '';
+      const raw = await win.webContents.executeJavaScript(READ_TOKEN_SCRIPT, true);
       return normalizeWebToken(raw);
     }
     const ses = session.fromPartition(this.partition(vendor.id));
@@ -314,17 +383,28 @@ class WebAccountManager {
     return cookies.some((item) => names.includes(item.name) && item.value) ? 'cookie-session' : '';
   }
 
-  async _scan(win) {
+  async _scan(win, options = {}) {
     if (this.scanning || !win || win.isDestroyed() || win !== this.window) return;
     const vendor = this._vendor(this.vendorId);
     if (!vendor) return;
     let current;
     try { current = new URL(win.webContents.getURL()); } catch (_) { return; }
     if (!this._isLoginPage(current)) return;
+    if (vendor.authKind === 'localStorage' && /(?:^|\/)(?:sign_in|login)(?:\/|$)/i.test(current.pathname)) {
+      this.windowLoginFlowSeen = true;
+    }
     this.scanning = true;
     try {
-      const token = await this._readCredential(vendor, current);
-      if (!token || win !== this.window || win.isDestroyed()) return;
+      const token = await this._readCredential(vendor, current, win);
+      if (!token || win !== this.window || win.isDestroyed()) {
+        if (vendor.authKind === 'localStorage' && !token) {
+          this.windowLastToken = '';
+          this._clearCloseTimer();
+        }
+        return;
+      }
+      const tokenChanged = token !== this.windowLastToken;
+      this.windowLastToken = token;
       let changed = false;
       try {
         changed = Boolean(await this.onToken(vendor.id, token));
@@ -332,12 +412,23 @@ class WebAccountManager {
         this.onError(err);
         return;
       }
+      if (vendor.authKind === 'localStorage') {
+        if (tokenChanged) this.deepSeekNeedsLogin = false;
+        if (changed) this.scheduleDeepSeekRefresh();
+        if (!this.windowLoginFlowSeen) return; // 已是当前登录状态：保留窗口以便官网退出或切换账号。
+        if (options.scheduleClose === false) return;
+        if (tokenChanged) this._clearCloseTimer();
+        let loading = false;
+        try { loading = win.webContents.isLoading(); } catch (_) { loading = false; }
+        if (!loading && !this.closeTimer && this.closeFinishing !== win) this._scheduleDeepSeekClose(win);
+        return;
+      }
       if (!changed) return; // 已是当前保存的登录状态：保留窗口以便官网退出或切换账号。
       this._stopTimer();
       const target = win;
       const timer = setTimeout(() => {
         if (this.window === target && !target.isDestroyed()) target.close();
-      }, 650);
+      }, AUTO_CLOSE_MS);
       if (typeof timer.unref === 'function') timer.unref();
     } catch (_) {
       // 登录页跳转、CSP 或用户关闭窗口时可能短暂不可读；下一次轮询再试。
@@ -346,10 +437,232 @@ class WebAccountManager {
     }
   }
 
+  _scheduleDeepSeekClose(win) {
+    if (!win || win.isDestroyed() || this.window !== win || this.closeTimer) return;
+    const target = win;
+    const timer = setTimeout(() => {
+      this.closeTimer = null;
+      if (this.window !== target || target.isDestroyed() || this.closeFinishing === target) return;
+      this.closeFinishing = target;
+      this._syncAndClose(target).catch(() => {
+        this.allowCloseWindow = target;
+        if (!target.isDestroyed()) {
+          try { target.close(); } catch (_) { /* ignore */ }
+        }
+      });
+    }, DEEPSEEK_STABLE_MS);
+    if (typeof timer.unref === 'function') timer.unref();
+    this.closeTimer = timer;
+  }
+
+  _clearCloseTimer() {
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+  }
+
+  async _syncAndClose(win) {
+    this._clearCloseTimer();
+    if (win && !win.isDestroyed() && this.window === win) {
+      const vendor = this._vendor(this.vendorId);
+      if (vendor && vendor.authKind === 'localStorage') {
+        try {
+          let current;
+          try { current = new URL(win.webContents.getURL()); } catch (_) { current = null; }
+          if (current && this._isLoginPage(current)) {
+            const token = await this._readCredential(vendor, current, win);
+            if (token && win === this.window && !win.isDestroyed()) {
+              let changed = false;
+              try { changed = Boolean(await this.onToken(vendor.id, token)); } catch (err) { this.onError(err); }
+              if (token) this.deepSeekNeedsLogin = false;
+              if (changed) this.scheduleDeepSeekRefresh();
+            }
+          }
+        } catch (_) { /* 关闭前补读失败时保留已保存的令牌 */ }
+      }
+    }
+    this.allowCloseWindow = win;
+    this.closeFinishing = null;
+    if (win && !win.isDestroyed()) {
+      try { win.close(); } catch (_) { /* ignore */ }
+    }
+  }
+
   _stopTimer() {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+  }
+
+  _isDeepSeekLoginOpen() {
+    const win = this.window;
+    return Boolean(win && !win.isDestroyed() && this.vendorId === 'deepseek');
+  }
+
+  _stopDeepSeekRefreshTimer() {
+    if (this.deepSeekRefreshTimer) {
+      clearTimeout(this.deepSeekRefreshTimer);
+      this.deepSeekRefreshTimer = null;
+    }
+  }
+
+  scheduleDeepSeekRefresh(delayMs = this.deepseekRefreshIntervalMs) {
+    this._stopDeepSeekRefreshTimer();
+    if (!this.deepseekRefreshIntervalMs || !Number.isFinite(delayMs) || delayMs <= 0) return;
+    const timer = setTimeout(() => {
+      this.deepSeekRefreshTimer = null;
+      if (this._isDeepSeekLoginOpen()) {
+        this.scheduleDeepSeekRefresh();
+        return;
+      }
+      this.refreshDeepSeekSession().then((result) => {
+        if (result && result.loginRequired) return;
+        this.scheduleDeepSeekRefresh();
+      }).catch(() => {
+        this.scheduleDeepSeekRefresh();
+      });
+    }, Math.max(1000, delayMs));
+    if (typeof timer.unref === 'function') timer.unref();
+    this.deepSeekRefreshTimer = timer;
+  }
+
+  refreshDeepSeekSession(options = {}) {
+    if (this.deepSeekRefreshPromise) return this.deepSeekRefreshPromise;
+    const task = this._refreshDeepSeekSession(options).finally(() => {
+      if (this.deepSeekRefreshPromise === task) this.deepSeekRefreshPromise = null;
+    });
+    this.deepSeekRefreshPromise = task;
+    return task;
+  }
+
+  _markDeepSeekLoginRequired() {
+    if (this.deepSeekNeedsLogin) return;
+    this.deepSeekNeedsLogin = true;
+    try { this.onAuthExpired('deepseek'); } catch (err) { this.onError(err); }
+  }
+
+  async _refreshDeepSeekSession(options = {}) {
+    if (this.deepSeekNeedsLogin) return { ok: false, loginRequired: true, reason: 'login_required' };
+    if (this._isDeepSeekLoginOpen()) return { ok: false, reason: 'login_window_open' };
+    const vendor = this._vendor('deepseek');
+    if (!vendor) return { ok: false, reason: 'unknown_vendor' };
+    const rawUrl = this._loginUrl(vendor);
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch (_) { return { ok: false, reason: 'bad_url' }; }
+    if (!/^https?:$/i.test(parsed.protocol)) return { ok: false, reason: 'bad_url' };
+    const partition = this.partition('deepseek');
+    const ses = session.fromPartition(partition);
+    try { ses.setUserAgent(BROWSER_USER_AGENT); } catch (_) { /* ignore */ }
+    this._installHeaderCapture(ses, partition);
+    let win;
+    try {
+      win = new BrowserWindow({
+        width: 520,
+        height: 640,
+        show: false,
+        skipTaskbar: true,
+        title: 'Navi DeepSeek 会话同步',
+        autoHideMenuBar: true,
+        backgroundColor: '#ffffff',
+        webPreferences: {
+          partition,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          spellcheck: false,
+          backgroundThrottling: false,
+        },
+      });
+    } catch (err) {
+      this.onError(err);
+      return { ok: false, reason: 'window_failed' };
+    }
+    win.setMenuBarVisibility(false);
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (event, url) => {
+      if (!/^https?:/i.test(url)) event.preventDefault();
+    });
+    let loaded = false;
+    let loadFailed = false;
+    let failedAt = 0;
+    win.webContents.once('did-finish-load', () => { loaded = true; });
+    win.webContents.on('did-fail-load', (_event, code, _desc, _url, isMainFrame) => {
+      if (isMainFrame && code !== -3) {
+        loadFailed = true;
+        failedAt = Date.now();
+      }
+    });
+    win.loadURL(rawUrl).catch((err) => {
+      if (!/ERR_ABORTED/.test(String((err && err.message) || ''))) {
+        loadFailed = true;
+        if (!failedAt) failedAt = Date.now();
+      }
+    });
+    const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEEPSEEK_REFRESH_TIMEOUT_MS;
+    const stableMs = Number.isFinite(options.stableMs) && options.stableMs >= 0
+      ? options.stableMs
+      : DEEPSEEK_REFRESH_STABLE_MS;
+    const pollMs = Number.isFinite(options.pollMs) && options.pollMs > 0 ? Math.max(50, options.pollMs) : 300;
+    const deadline = Date.now() + timeoutMs;
+    try {
+      let token = '';
+      let stableSince = 0;
+      let loadedAt = 0;
+      let sawLoginUrl = false;
+      while (Date.now() < deadline) {
+        if (win.isDestroyed()) break;
+        if (loadFailed && failedAt && Date.now() - failedAt >= 500) break;
+        if (loaded && !loadedAt) loadedAt = Date.now();
+        let url = null;
+        try { url = new URL(win.webContents.getURL()); } catch (_) { url = null; }
+        if (url && url.origin === parsed.origin) {
+          if (/(?:^|\/)(?:sign_in|login)(?:\/|$)/i.test(url.pathname)) sawLoginUrl = true;
+          let raw = '';
+          try { raw = await win.webContents.executeJavaScript(READ_TOKEN_SCRIPT, true); } catch (_) { raw = ''; }
+          const current = normalizeWebToken(raw);
+          if (current) {
+            if (current !== token) {
+              token = current;
+              stableSince = Date.now();
+            }
+            sawLoginUrl = false;
+            if (loaded && Date.now() - Math.max(stableSince, loadedAt) >= stableMs) break;
+          } else {
+            if (token) {
+              token = '';
+              stableSince = 0;
+            }
+            if (loaded && sawLoginUrl) break;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, pollMs));
+      }
+      if (!token) {
+        if (sawLoginUrl) {
+          this._markDeepSeekLoginRequired();
+          return { ok: false, loginRequired: true, reason: 'login_required' };
+        }
+        if (loadFailed) return { ok: false, reason: 'network' };
+        return { ok: false, reason: loaded ? 'no_token' : 'timeout' };
+      }
+      let changed = false;
+      try {
+        changed = Boolean(await this.onToken('deepseek', token));
+      } catch (err) {
+        this.onError(err);
+        return { ok: false, reason: 'save_failed' };
+      }
+      this.deepSeekNeedsLogin = false;
+      this.scheduleDeepSeekRefresh();
+      return { ok: true, token, changed };
+    } finally {
+      if (win && !win.isDestroyed()) {
+        try { win.destroy(); } catch (_) { /* ignore */ }
+      }
     }
   }
 
@@ -375,11 +688,15 @@ class WebAccountManager {
 
   closeWindow() {
     this._stopTimer();
+    this._clearCloseTimer();
     const win = this.window;
     this.window = null;
     this.vendorId = '';
     this.loginOrigin = '';
+    this.windowLastToken = '';
+    this.closeFinishing = null;
     if (win && !win.isDestroyed()) {
+      this.allowCloseWindow = win;
       try { win.close(); } catch (_) { /* ignore */ }
     }
     this._closeExternal();
@@ -411,6 +728,10 @@ class WebAccountManager {
   async logout(vendorId) {
     const vendor = this._vendor(vendorId);
     const id = vendor ? vendor.id : 'deepseek';
+    if (id === 'deepseek') {
+      this._stopDeepSeekRefreshTimer();
+      this.deepSeekNeedsLogin = false;
+    }
     await this.closeWindowAndWait();
     if (id === 'gpt') this.gptPage.dispose();
     if (id === 'gemini') this.geminiPage.dispose();
@@ -424,6 +745,7 @@ class WebAccountManager {
   }
 
   dispose() {
+    this._stopDeepSeekRefreshTimer();
     this.closeWindow();
     this.gptPage.dispose();
     this.geminiPage.dispose();

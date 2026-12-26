@@ -187,6 +187,8 @@ async function testProxy() {
     check(paths.slice(0, 3).join(',') === '/api/v0/chat_session/create,/api/v0/chat/create_pow_challenge,/api/v0/chat/completion', '请求顺序为 create session → PoW challenge → completion');
     check(mock.state.requests.every((item) => item.path === '/api/v0/chat_session/create' || item.authorization === 'Bearer mock-web-token'), '上游请求仅使用已登录账号的 Bearer 令牌');
     check(mock.state.requests.every((item) => item.cookie === 'ds_session_id=unit-session-cookie; HWWAFSESID=unit-waf'), '上游请求复用登录分区的会话 Cookie（由主进程按需注入）');
+    const completionReq = [...mock.state.requests].reverse().find((item) => item.path === '/api/v0/chat/completion');
+    check(completionReq && completionReq.headers && completionReq.headers['x-client-version'] === '2.10.2', 'DeepSeek 请求使用当前网页端版本号 x-client-version');
 
     const streamRes = await postChat({
       model: 'deepseek-web-expert',
@@ -234,6 +236,45 @@ async function testProxy() {
     const afterText = await afterCancel.text();
     const afterParsed = collectSse(afterText);
     check(afterCancel.status === 200 && afterParsed.text === '你好，网页额度已接通。' && afterParsed.done, '取消后反代仍可继续处理新的流式请求');
+
+    currentToken = 'ds-stale-token';
+    let refreshCalls = 0;
+    const retryService = new WebQuotaService({
+      getToken: () => currentToken,
+      getCookie: () => 'ds_session_id=unit-session-cookie; HWWAFSESID=unit-waf',
+      upstreamBase: mock.state.origin,
+      getDeepSeekClientVersion: () => '2.99.7',
+      refreshSession: async (vendor) => {
+        refreshCalls += 1;
+        if (vendor !== 'deepseek') return null;
+        currentToken = 'mock-web-token';
+        return { ok: true, token: currentToken };
+      },
+    });
+    await retryService.start();
+    try {
+      const retryBase = `http://127.0.0.1:${retryService.port}/v1`;
+      const retryAuth = { Authorization: `Bearer ${retryService.clientKey}`, 'Content-Type': 'application/json' };
+      const retryRes = await fetch(`${retryBase}/chat/completions`, {
+        method: 'POST',
+        headers: retryAuth,
+        body: JSON.stringify({ model: 'deepseek-web-default', messages: [{ role: 'user', content: '令牌失效重试' }], stream: false }),
+      });
+      const retryBody = await retryRes.json();
+      const retryReq = [...mock.state.requests].reverse().find((item) => item.path === '/api/v0/chat/completion');
+      check(
+        retryRes.status === 200
+          && retryBody.choices && retryBody.choices[0] && retryBody.choices[0].message
+          && retryBody.choices[0].message.content === '你好，网页额度已接通。'
+          && refreshCalls === 1
+          && mock.state.requests.some((item) => item.authorization === 'Bearer ds-stale-token'),
+        'DeepSeek 令牌失效时先同步登录分区，更新令牌后重试一次',
+      );
+      check(retryReq && retryReq.headers['x-client-version'] === '2.99.7', '网页登录页捕获的 x-client-version 可传入 DeepSeek 适配器');
+    } finally {
+      await retryService.stop();
+      currentToken = 'mock-web-token';
+    }
   } finally {
     await service.stop();
     await mock.close();
