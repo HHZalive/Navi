@@ -254,7 +254,7 @@ class GeminiWebPage {
       }
       await delay(180, signal);
     }
-    if (required) throw geminiPageError('Gemini 网页界面等待超时，请稍后重试；若网页要求登录或验证，请打开 Gemini 登录窗口处理。', 504, 'WEB_GEMINI_TIMEOUT');
+    if (required) throw geminiPageError('Gemini 网页界面等待超时，请稍后重试；若网页要求登录或验证，请通过系统浏览器重新登录 Gemini 后重试。', 504, 'WEB_GEMINI_TIMEOUT');
     return last;
   }
 
@@ -275,7 +275,7 @@ class GeminiWebPage {
       if (signal && signal.aborted) throw abortError();
       const state = await this._state();
       if (looksLikeChallenge(state)) {
-        throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 的 Gemini 登录窗口打开 gemini.google.com 完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+        throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 设置中通过系统浏览器重新登录 Gemini 网页账号后重试。', 403, 'WEB_GEMINI_CHALLENGE');
       }
       throw err;
     }
@@ -306,18 +306,18 @@ class GeminiWebPage {
     try {
       const initial = await this._loadFresh(signal);
       if (looksLikeChallenge(initial)) {
-        throw geminiPageError('Gemini 网页面显示了人机验证，请在 Navi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+        throw geminiPageError('Gemini 网页面显示了人机验证，请在 Navi 设置中通过系统浏览器重新登录 Gemini 网页账号后重试。', 403, 'WEB_GEMINI_CHALLENGE');
       }
       const before = { assistantCount: initial.assistantCount };
       await this.worker.webContents.executeJavaScript(DISMISS_BLOCKERS_SCRIPT, true).catch(() => '');
       const focused = await this.worker.webContents.executeJavaScript(FOCUS_EDITOR_SCRIPT, true).catch(() => false);
-      if (!focused) throw geminiPageError('无法聚焦 Gemini 网页输入框，请稍后重试或打开登录窗口检查页面。', 502, 'WEB_GEMINI_COMPOSER');
+      if (!focused) throw geminiPageError('无法聚焦 Gemini 网页输入框，请稍后重试或通过系统浏览器重新登录后检查页面。', 502, 'WEB_GEMINI_COMPOSER');
       await this.worker.webContents.insertText(prompt);
       try {
         await this._waitState((state) => state.editor && state.editorText.length > 0, 12000, signal, true);
       } catch (err) {
         if (isAbort(err, signal)) throw err;
-        throw geminiPageError('Gemini 网页输入框没有接收到文字，请稍后重试或打开登录窗口检查页面。', 502, 'WEB_GEMINI_COMPOSER');
+        throw geminiPageError('Gemini 网页输入框没有接收到文字，请稍后重试或通过系统浏览器重新登录后检查页面。', 502, 'WEB_GEMINI_COMPOSER');
       }
       await delay(180, signal);
       const clickResult = await this.worker.webContents.executeJavaScript(CLICK_SEND_SCRIPT, true).catch(() => 'missing');
@@ -341,8 +341,8 @@ class GeminiWebPage {
       }
       if (!started || (!started.stop && started.assistantCount <= before.assistantCount && started.editorText)) {
         const state = await this._state();
-        if (looksLikeChallenge(state)) throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
-        throw geminiPageError(`Gemini 网页没有开始回复（发送按钮：${clickResult}），可能页面结构变化、账号额度受限或需要验证；请在登录窗口打开 Gemini 检查后重试。`, 502, 'WEB_GEMINI_NOT_STARTED');
+        if (looksLikeChallenge(state)) throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 设置中通过系统浏览器重新登录 Gemini 网页账号后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+        throw geminiPageError(`Gemini 网页没有开始回复（发送按钮：${clickResult}），可能页面结构变化、账号额度受限或需要验证；请通过系统浏览器重新登录后检查 Gemini 页面。`, 502, 'WEB_GEMINI_NOT_STARTED');
       }
       const deadline = Date.now() + 240000;
       let previousText = '';
@@ -354,7 +354,7 @@ class GeminiWebPage {
         const state = await this._state();
         if (!state) continue;
         if (looksLikeChallenge(state)) {
-          throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 的 Gemini 登录窗口打开网页完成验证后重试。', 403, 'WEB_GEMINI_CHALLENGE');
+          throw geminiPageError('Gemini 网页要求人机验证，请在 Navi 设置中通过系统浏览器重新登录 Gemini 网页账号后重试。', 403, 'WEB_GEMINI_CHALLENGE');
         }
         const text = String(state.text || '').trim();
         if (text && text !== previousText) {
@@ -380,7 +380,7 @@ class GeminiWebPage {
           throw geminiPageError('Gemini 网页额度请求受限或已用尽，请稍后再试，并在网页确认账号额度。', 429, 'WEB_RATE_LIMIT');
         }
       }
-      throw geminiPageError('Gemini 网页回复超时，请稍后重试；若网页仍在显示停止按钮，可打开 Gemini 登录窗口检查状态。', 504, 'WEB_GEMINI_TIMEOUT');
+      throw geminiPageError('Gemini 网页回复超时，请稍后重试；若网页仍在显示停止按钮，可通过系统浏览器重新登录后检查状态。', 504, 'WEB_GEMINI_TIMEOUT');
     } catch (err) {
       if (!isAbort(err, signal)) {
         try { await this._interrupt(); } catch (_) { /* ignore */ }

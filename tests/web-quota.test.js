@@ -685,7 +685,7 @@ function testStore() {
   }
 }
 
-function testExternalLoginHelpers() {
+async function testExternalLoginHelpers() {
   section('外部浏览器登录：Cookie 过滤、登录判定与导入格式');
   const all = [
     { name: '__Secure-next-auth.session-token', value: 'gpt-session', domain: '.chatgpt.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax', session: false, expires: 1798000000 },
@@ -731,6 +731,82 @@ function testExternalLoginHelpers() {
   } finally {
     fs.rmSync(fakeDir, { recursive: true, force: true });
   }
+
+  const deepseekCookies = filterCookiesForVendor([
+    { name: 'ds_session_id', value: 'ds-cookie', domain: '.deepseek.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax', session: true, expires: -1 },
+    { name: 'unrelated', value: 'x', domain: '.example.com', path: '/', secure: true, httpOnly: false, sameSite: 'Lax', session: true, expires: -1 },
+  ], WEB_VENDOR_MAP.deepseek);
+  check(deepseekCookies.length === 1 && deepseekCookies[0].name === 'ds_session_id', 'DeepSeek 外部浏览器登录只导入 deepseek.com 域下的 Cookie');
+
+  let currentToken = JSON.stringify({ value: 'ds-first-token', __version: '1' });
+  let currentReady = 'complete';
+  const commands = [];
+  const captured = [];
+  const externalDeepSeek = new ExternalLoginSession({
+    vendor: WEB_VENDOR_MAP.deepseek,
+    loginUrl: 'https://chat.deepseek.com/',
+    dataDir: 'C:\\data\\Navi',
+    stableMs: 60,
+    onCookies: async (cookies, info) => {
+      captured.push({ cookies: cookies.slice(), info: { ...info } });
+      return true;
+    },
+  });
+  externalDeepSeek.running = true;
+  externalDeepSeek.cdp = {
+    async send(method, params = {}, _timeoutMs, sessionId = '') {
+      commands.push({ method, params, sessionId });
+      if (method === 'Target.getTargets') {
+        return {
+          targetInfos: [
+            { type: 'page', targetId: 'page-1', url: 'https://chat.deepseek.com/sign_in' },
+            { type: 'page', targetId: 'page-2', url: 'about:blank' },
+          ],
+        };
+      }
+      if (method === 'Target.attachToTarget') return { sessionId: 'cdp-page-session' };
+      if (method === 'Runtime.evaluate') {
+        return { result: { value: { token: currentToken, readyState: currentReady, href: 'https://chat.deepseek.com/' } } };
+      }
+      if (method === 'Storage.getCookies') {
+        return {
+          cookies: [
+            { name: 'ds_session_id', value: 'ds-cookie', domain: '.deepseek.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax', session: true, expires: -1 },
+            { name: 'unrelated', value: 'x', domain: '.example.com', path: '/', secure: true, httpOnly: false, sameSite: 'Lax', session: true, expires: -1 },
+          ],
+        };
+      }
+      return {};
+    },
+  };
+  externalDeepSeek.close = async () => {
+    externalDeepSeek.running = false;
+    externalDeepSeek.closing = true;
+    externalDeepSeek._finalize();
+  };
+  try {
+    await externalDeepSeek._poll();
+    check(captured.length === 0 && externalDeepSeek.lastToken === 'ds-first-token', '外部浏览器首次读到 DeepSeek userToken 后等待令牌稳定');
+    await externalDeepSeek._poll();
+    check(captured.length === 0, '令牌稳定前不会保存登录或关闭系统浏览器');
+    currentReady = 'loading';
+    await externalDeepSeek._poll();
+    check(externalDeepSeek.lastToken === '' && captured.length === 0, '登录页跳转加载期间不保存令牌');
+    currentReady = 'complete';
+    await externalDeepSeek._poll();
+    check(externalDeepSeek.lastToken === 'ds-first-token' && captured.length === 0, '页面加载完成后重新开始令牌稳定计时');
+    currentToken = JSON.stringify({ value: 'ds-rotated-token', __version: '2' });
+    await externalDeepSeek._poll();
+    check(externalDeepSeek.lastToken === 'ds-rotated-token' && captured.length === 0, '官网轮换 userToken 后重新计时，避免保存旧令牌');
+    await sleep(80);
+    await externalDeepSeek._poll();
+    check(captured.length === 1 && captured[0].info.token === 'ds-rotated-token' && captured[0].cookies.length === 1 && captured[0].cookies[0].name === 'ds_session_id', '令牌稳定后回调收到 DeepSeek userToken 与导入的 Cookie');
+    check(commands.some((item) => item.method === 'Target.attachToTarget' && item.params.flatten === true)
+      && commands.some((item) => item.method === 'Runtime.evaluate' && item.sessionId === 'cdp-page-session'), '通过系统浏览器页面目标的 CDP 会话读取 localStorage');
+    check(externalDeepSeek.running === false, '外部浏览器登录完成后关闭登录会话');
+  } finally {
+    externalDeepSeek._finalize();
+  }
 }
 
 async function main() {
@@ -740,7 +816,7 @@ async function main() {
   await testMoreProviders();
   await testWebTransportFixes();
   testStore();
-  testExternalLoginHelpers();
+  await testExternalLoginHelpers();
   console.log(`\n结果：${passed} 通过，${failed} 失败`);
   if (failed > 0) process.exitCode = 1;
 }

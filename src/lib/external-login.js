@@ -1,12 +1,13 @@
 'use strict';
 
 /**
- * 外部受支持浏览器登录（用于 GPT / Claude / Gemini 的 Google OAuth 登录）。
+ * 外部受支持浏览器登录（用于全部网页账号服务的登录/切换账号）。
  *
- * Google 不允许在 Electron 这类内嵌 Chromium 中完成账号登录。这里改为启动本机
- * 安装的真实 Chrome / Edge，使用 Navi 专用 profile 和临时回环调试端口让用户
- * 手工登录；登录完成后通过 CDP 读取该服务域的 Cookie，再导入 Electron 的
- * persist:navi-web-<vendor> 分区，后续网页反代与隐藏页面继续复用原逻辑。
+ * 内置 Chromium 容易触发官网“环境不安全”提示，GPT / Claude / Gemini 的 Google
+ * 登录也会被内嵌 Chromium 拦截。这里统一启动本机安装的真实 Chrome / Edge /
+ * Chromium，使用 Navi 专用 profile 和临时回环调试端口让用户手工登录；登录完成
+ * 后通过 CDP 读取 Cookie（DeepSeek 另读取 localStorage 的 userToken），再导入
+ * Electron 的 persist:navi-web-<vendor> 分区，后续网页反代继续复用原逻辑。
  */
 
 const fs = require('fs');
@@ -14,6 +15,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { normalizeWebToken } = require('./deepseek-web');
 
 const START_TIMEOUT_MS = 20000;
 const CONNECT_TIMEOUT_MS = 8000;
@@ -212,7 +214,7 @@ class CdpClient {
     });
   }
 
-  send(method, params = {}, timeoutMs = CONNECT_TIMEOUT_MS) {
+  send(method, params = {}, timeoutMs = CONNECT_TIMEOUT_MS, sessionId = '') {
     if (this.closed || !this.ws || this.ws.readyState !== 1) {
       return Promise.reject(new Error('系统浏览器调试连接已关闭'));
     }
@@ -225,7 +227,9 @@ class CdpClient {
       unrefTimer(timer);
       this.pending.set(id, { resolve, reject, timer });
       try {
-        this.ws.send(JSON.stringify({ id, method, params }));
+        const message = { id, method, params };
+        if (sessionId) message.sessionId = sessionId;
+        this.ws.send(JSON.stringify(message));
       } catch (err) {
         this.pending.delete(id);
         clearTimeout(timer);
@@ -295,6 +299,8 @@ class ExternalLoginSession {
     this.browserName = String(options.browserName || '系统浏览器');
     this.proxyUrl = String(options.proxyUrl || '').trim();
     this.pollInterval = Number.isInteger(options.pollInterval) && options.pollInterval >= 200 ? options.pollInterval : 1000;
+    this.storageKey = String(options.storageKey || (this.vendor && this.vendor.storageKey) || '');
+    this.stableMs = Number.isFinite(options.stableMs) && options.stableMs >= 0 ? options.stableMs : 2200;
     this.onCookies = typeof options.onCookies === 'function' ? options.onCookies : async () => false;
     this.onError = typeof options.onError === 'function' ? options.onError : () => {};
     this.onClose = typeof options.onClose === 'function' ? options.onClose : null;
@@ -311,6 +317,10 @@ class ExternalLoginSession {
     this.closeResolve = null;
     this.port = 0;
     this.profileDir = '';
+    this.pageTargetId = '';
+    this.pageSessionId = '';
+    this.lastToken = '';
+    this.tokenStableSince = 0;
   }
 
   async start() {
@@ -377,21 +387,10 @@ class ExternalLoginSession {
     if (!this.running || this.polling || this.closing || this.finalized || !this.cdp) return;
     this.polling = true;
     try {
-      const result = await this.cdp.send('Storage.getCookies');
-      const all = result && Array.isArray(result.cookies) ? result.cookies : [];
-      const relevant = filterCookiesForVendor(all, this.vendor);
-      if (!hasLoginCookie(relevant, this.vendor)) return;
-      let accepted = false;
-      try {
-        accepted = Boolean(await this.onCookies(relevant));
-      } catch (err) {
-        this._safeError(err);
-        return;
-      }
-      if (accepted && this.running && !this.closing) {
-        this.running = false;
-        this._stopPolling();
-        await this.close();
+      if (this.vendor && this.vendor.authKind === 'localStorage' && this.storageKey) {
+        await this._pollLocalStorage();
+      } else {
+        await this._pollCookies();
       }
     } catch (err) {
       if (this.running && !this.closing && !this.pollErrorReported) {
@@ -401,6 +400,122 @@ class ExternalLoginSession {
     } finally {
       this.polling = false;
     }
+  }
+
+  async _pollCookies() {
+    const result = await this.cdp.send('Storage.getCookies');
+    const all = result && Array.isArray(result.cookies) ? result.cookies : [];
+    const relevant = filterCookiesForVendor(all, this.vendor);
+    if (!hasLoginCookie(relevant, this.vendor)) return;
+    await this._acceptCredential(relevant, {});
+  }
+
+  async _pollLocalStorage() {
+    const page = await this._readLocalStorageCredential();
+    if (!page || !page.token) {
+      this.lastToken = '';
+      this.tokenStableSince = 0;
+      return;
+    }
+    if (page.readyState && page.readyState !== 'complete') {
+      this.lastToken = '';
+      this.tokenStableSince = 0;
+      return;
+    }
+    const now = Date.now();
+    if (page.token !== this.lastToken) {
+      this.lastToken = page.token;
+      this.tokenStableSince = now;
+      return;
+    }
+    if (now - this.tokenStableSince < this.stableMs) return;
+    let relevant = [];
+    try {
+      const result = await this.cdp.send('Storage.getCookies');
+      const all = result && Array.isArray(result.cookies) ? result.cookies : [];
+      relevant = filterCookiesForVendor(all, this.vendor);
+    } catch (_) {
+      // DeepSeek 以 localStorage 中的 userToken 为主要凭据，Cookie 读取失败不阻塞登录保存。
+      relevant = [];
+    }
+    await this._acceptCredential(relevant, { token: page.token, href: page.href || '' });
+  }
+
+  async _acceptCredential(cookies, info) {
+    let accepted = false;
+    try {
+      accepted = Boolean(await this.onCookies(cookies, info || {}));
+    } catch (err) {
+      this._safeError(err);
+      return;
+    }
+    if (accepted && this.running && !this.closing) {
+      this.running = false;
+      this._stopPolling();
+      await this.close();
+    }
+  }
+
+  async _findPageTarget() {
+    const targets = await this.cdp.send('Target.getTargets');
+    const pages = (targets && Array.isArray(targets.targetInfos) ? targets.targetInfos : [])
+      .filter((item) => item && item.type === 'page');
+    let loginOrigin = '';
+    try { loginOrigin = new URL(this.loginUrl).origin; } catch (_) { loginOrigin = ''; }
+    const sameOrigin = loginOrigin
+      ? pages.find((item) => {
+        try { return new URL(item.url).origin === loginOrigin; } catch (_) { return false; }
+      })
+      : null;
+    return sameOrigin || pages.find((item) => item.url && item.url !== 'about:blank') || pages[0] || null;
+  }
+
+  async _ensurePageSession() {
+    const target = await this._findPageTarget();
+    if (!target || !target.targetId) return null;
+    if (this.pageTargetId === target.targetId && this.pageSessionId) {
+      return { targetId: target.targetId, sessionId: this.pageSessionId };
+    }
+    this.pageTargetId = '';
+    this.pageSessionId = '';
+    const attached = await this.cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    const sessionId = attached && attached.sessionId ? String(attached.sessionId) : '';
+    if (!sessionId) return null;
+    this.pageTargetId = target.targetId;
+    this.pageSessionId = sessionId;
+    return { targetId: target.targetId, sessionId };
+  }
+
+  async _readLocalStorageCredential() {
+    if (!this.cdp || !this.storageKey) return null;
+    const page = await this._ensurePageSession();
+    if (!page) return null;
+    const key = JSON.stringify(this.storageKey);
+    const expression = `(() => {
+      let raw = '';
+      try { raw = localStorage.getItem(${key}) || ''; } catch (err) {
+        return { token: '', readyState: document.readyState || '', href: location.href || '', error: String((err && err.message) || err) };
+      }
+      return { token: raw, readyState: document.readyState || '', href: location.href || '' };
+    })()`;
+    let result;
+    try {
+      result = await this.cdp.send('Runtime.evaluate', { expression, returnByValue: true }, CONNECT_TIMEOUT_MS, page.sessionId);
+    } catch (_) {
+      // 登录跳转期间执行上下文会重建，下一轮重新附着页面目标再读。
+      if (this.pageTargetId === page.targetId) {
+        this.pageTargetId = '';
+        this.pageSessionId = '';
+      }
+      return null;
+    }
+    const value = result && result.result && result.result.value;
+    if (!value || typeof value !== 'object') return null;
+    return {
+      token: normalizeWebToken(String(value.token || '')),
+      readyState: String(value.readyState || ''),
+      href: String(value.href || ''),
+    };
   }
 
   async focus() {

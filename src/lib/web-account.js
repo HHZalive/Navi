@@ -1,10 +1,11 @@
 'use strict';
 
 /**
- * 各网页服务的独立 Electron 登录会话。
- * 登录页运行在隔离 sandbox 中；DeepSeek 读取 localStorage 的 userToken，
- * GPT / Claude / Gemini 则检测各自官方登录 Cookie。Cookie 与站点存储留在
- * 对应 persistent partition，供主进程反代按服务读取；不注入网页脚本。
+ * 各网页服务的独立登录状态与持久化分区管理。
+ * 生产环境全部通过外部 Chrome / Edge / Chromium 登录，避免内置 Chromium
+ * 触发官网“环境不安全”提示或拦截 Google 登录；登录完成后把 Cookie 导入
+ * 对应 persistent partition，DeepSeek 另外读取 localStorage 的 userToken。
+ * 网页反代按服务读取这些凭据，不向官网页面注入脚本。
  */
 
 const { BrowserWindow, session } = require('electron');
@@ -19,8 +20,6 @@ const {
   toElectronCookie,
   clearExternalProfile,
 } = require('./external-login');
-
-const EXTERNAL_LOGIN_VENDORS = new Set(['gpt', 'claude', 'gemini']);
 
 const CHROME_MAJOR = process.versions.chrome ? String(process.versions.chrome).split('.')[0] : '131';
 const BROWSER_USER_AGENT = require('./user-agent').chromeUserAgent(CHROME_MAJOR);
@@ -138,9 +137,10 @@ class WebAccountManager {
     try { parsed = new URL(loginUrl); } catch (_) { return { ok: false, error: '网页登录地址无效。' }; }
     if (!/^https?:$/i.test(parsed.protocol)) return { ok: false, error: '网页登录地址必须使用 http 或 https。' };
 
-    // GPT / Claude / Gemini 的 Google 登录会被内嵌 Chromium 拦截，改用本机
-    // 受支持的 Chrome / Edge 登录，登录完成后把 Cookie 导入独立分区复用。
-    if (this.useExternalLogin && EXTERNAL_LOGIN_VENDORS.has(id)) {
+    // 全部网页服务统一使用系统浏览器登录：内置 Chromium 访问官网登录页容易被判定为
+// 不安全环境，GPT / Claude / Gemini 的 Google 登录也会被内嵌浏览器拦截。
+    // 登录完成后把 Cookie（DeepSeek 另含 localStorage userToken）导入独立分区复用。
+    if (this.useExternalLogin) {
       if (options.forceFresh) {
         await this.closeWindowAndWait();
         if (this.dataDir) clearExternalProfile(this.dataDir, id);
@@ -248,7 +248,7 @@ class WebAccountManager {
     if (!browser) {
       return {
         ok: false,
-        error: '没有在本机找到 Google Chrome 或 Microsoft Edge。请先安装受支持的浏览器后再登录网页账号，或改用 API / 本地模型。',
+        error: '没有在本机找到 Google Chrome、Microsoft Edge 或 Chromium。请先安装受支持的浏览器后再登录网页账号，或改用 API / 本地模型。',
       };
     }
     if (!this.dataDir) return { ok: false, error: 'Navi 数据目录不可用，无法创建外部浏览器登录会话。' };
@@ -261,12 +261,22 @@ class WebAccountManager {
       browserName: browser.name,
       proxyUrl: this.proxyUrl,
       pollInterval: this.pollInterval,
-      onCookies: async (cookies) => {
+      storageKey: vendor.storageKey || '',
+      stableMs: vendor.id === 'deepseek' ? DEEPSEEK_STABLE_MS : 0,
+      onCookies: async (cookies, info = {}) => {
+        const token = String((info && info.token) || '');
         try {
-          await this._importExternalCookies(vendor, cookies);
-          if (vendor.id === 'gpt') this.gptPage.dispose();
-          if (vendor.id === 'gemini') this.geminiPage.dispose();
-          await this.onToken(vendor.id, 'cookie-session');
+          await this._importExternalCookies(vendor, cookies, { requireCookies: vendor.authKind !== 'localStorage' });
+          if (vendor.id === 'deepseek') {
+            if (!token) throw new Error('未能从系统浏览器读取 DeepSeek 登录令牌。');
+            this.deepSeekNeedsLogin = false;
+            this._stopDeepSeekRefreshTimer();
+            await this.onToken(vendor.id, token);
+          } else {
+            if (vendor.id === 'gpt') this.gptPage.dispose();
+            if (vendor.id === 'gemini') this.geminiPage.dispose();
+            await this.onToken(vendor.id, 'cookie-session');
+          }
           return true;
         } catch (err) {
           this.onError(err);
@@ -290,7 +300,8 @@ class WebAccountManager {
     return { ok: true, external: true, browser: browser.name };
   }
 
-  async _importExternalCookies(vendor, cookies) {
+  async _importExternalCookies(vendor, cookies, options = {}) {
+    const requireCookies = options.requireCookies !== false;
     const ses = session.fromPartition(this.partition(vendor.id));
     try {
       await ses.clearStorageData({ storages: ['cookies'] });
@@ -306,7 +317,11 @@ class WebAccountManager {
         this.onError(new Error(`导入 ${vendor.name} Cookie 失败（${cookie.name}）：${err && err.message ? err.message : err}`));
       }
     }
-    if (!imported) throw new Error(`未能从系统浏览器导入 ${vendor.name} 登录 Cookie。`);
+    if (!imported) {
+      if (!requireCookies) return;
+      throw new Error(`未能从系统浏览器导入 ${vendor.name} 登录 Cookie。`);
+    }
+    if (!requireCookies) return;
     const checkUrl = vendor.cookieUrl || vendor.loginUrl;
     const stored = await ses.cookies.get({ url: checkUrl });
     const verified = hasLoginCookie(stored.map((item) => ({
@@ -510,6 +525,9 @@ class WebAccountManager {
 
   scheduleDeepSeekRefresh(delayMs = this.deepseekRefreshIntervalMs) {
     this._stopDeepSeekRefreshTimer();
+    // 使用外部浏览器登录时不再启动内置 Chromium 隐藏刷新，避免官网把内部
+    // 浏览器访问判定为异常环境；令牌失效时提示用户重新通过系统浏览器登录。
+    if (this.useExternalLogin) return;
     if (!this.deepseekRefreshIntervalMs || !Number.isFinite(delayMs) || delayMs <= 0) return;
     const timer = setTimeout(() => {
       this.deepSeekRefreshTimer = null;
@@ -544,6 +562,10 @@ class WebAccountManager {
   }
 
   async _refreshDeepSeekSession(options = {}) {
+    if (this.useExternalLogin) {
+      this._markDeepSeekLoginRequired();
+      return { ok: false, loginRequired: true, reason: 'external_login_required' };
+    }
     if (this.deepSeekNeedsLogin) return { ok: false, loginRequired: true, reason: 'login_required' };
     if (this._isDeepSeekLoginOpen()) return { ok: false, reason: 'login_window_open' };
     const vendor = this._vendor('deepseek');

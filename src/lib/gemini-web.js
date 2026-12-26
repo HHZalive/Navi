@@ -224,7 +224,7 @@ class GeminiWebAdapter {
           first = false;
           if (/<!DOCTYPE html>|<html/i.test(chunk)) {
             if (/accounts\.google\.com|Sign in|登录/i.test(chunk)) throw authError();
-            throw geminiError('Gemini 网页返回了 HTML 页面而不是对话流，请在登录窗口打开 Gemini 完成验证后重试。', 502, 'WEB_GEMINI_HTML');
+            throw geminiError('Gemini 网页返回了 HTML 页面而不是对话流，请在 Navi 设置中通过系统浏览器重新登录 Gemini 网页账号后重试。', 502, 'WEB_GEMINI_HTML');
           }
         }
         if (rawSample.length < 800) rawSample += chunk.slice(0, 800 - rawSample.length);
@@ -249,7 +249,7 @@ class GeminiWebAdapter {
         throw geminiError('Gemini 网页额度请求受限或已用尽，请稍后再试，并在网页确认账号额度。', 429, 'WEB_RATE_LIMIT');
       }
       if (/accounts\.google\.com|Sign in|登录/i.test(rawSample)) throw authError();
-      throw geminiError('Gemini 网页没有返回可解析的对话内容，请稍后重试；若网页要求验证，请重新打开登录窗口。', 502, 'WEB_EMPTY_RESPONSE');
+      throw geminiError('Gemini 网页没有返回可解析的对话内容，请稍后重试；若网页要求验证，请通过系统浏览器重新登录 Gemini 网页账号。', 502, 'WEB_EMPTY_RESPONSE');
     }
     if (!finalResult.text.trim() && !finalResult.thoughts.trim()) {
       throw geminiError('Gemini 网页账号返回了空回复，请稍后重试。', 502, 'WEB_EMPTY_RESPONSE');

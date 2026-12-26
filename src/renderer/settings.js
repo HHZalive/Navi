@@ -473,8 +473,8 @@
     els.webStatusText.className = loggedIn ? 'online' : '';
     els.webStatusDot.className = 'web-dot' + (loggedIn ? ' online' : '');
     els.webLoginBtn.textContent = state.webLoginBusy
-      ? '正在打开登录窗口…'
-      : (loggedIn ? '切换账号' : (vendor.id === 'deepseek' ? '登录账号' : '系统浏览器登录'));
+      ? '正在打开系统浏览器…'
+      : (loggedIn ? '切换账号' : '系统浏览器登录');
     els.webLoginBtn.disabled = Boolean(state.webLoginBusy);
     els.webLogoutBtn.hidden = !loggedIn;
     els.webLogoutBtn.disabled = Boolean(state.webLoginBusy);
@@ -929,22 +929,22 @@
     var vendor = currentWebVendor();
     state.webLoginBusy = true;
     if (state.currentProvider === 'web') renderWebPanel();
-    setStatus('正在打开 ' + webVendorName(vendor) + ' 登录页…', 'busy');
+    setStatus('正在打开系统浏览器…', 'busy');
     try {
       var res = await api.webLogin(vendor.id);
       if (!res || !res.ok) {
-        setStatus((res && res.error) || '无法打开网页登录窗口。', 'error');
+        setStatus((res && res.error) || '无法打开系统浏览器。', 'error');
       } else if (res.existing) {
         setStatus(res.external
           ? '请在系统浏览器中完成登录，成功后会自动保存。'
           : '登录窗口已打开，登录成功后会自动保存。', '');
       } else if (res.external) {
-        setStatus('已打开系统浏览器，请登录 ' + webVendorName(vendor) + '；成功后会自动保存。', '');
+        setStatus('已打开系统浏览器，请登录 ' + webVendorName(vendor) + ' 网页账号；成功后会自动保存。', '');
       } else {
         setStatus('请在弹出的窗口中登录 ' + webVendorName(vendor) + '；成功后会自动保存。', '');
       }
     } catch (err) {
-      setStatus('打开网页登录窗口失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+      setStatus('打开系统浏览器失败：' + (err && err.message ? err.message : '未知错误'), 'error');
     } finally {
       state.webLoginBusy = false;
       if (state.currentProvider === 'web') renderWebPanel();

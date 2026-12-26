@@ -2,6 +2,28 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.13
+
+版本号升至 **1.3.13**。本次将网页反代的登录统一改为外部浏览器，并移除生产环境 DeepSeek 的内置浏览器隐藏刷新。
+
+### 一、全部网页服务统一使用外部浏览器登录
+
+- `src/lib/web-account.js` 不再只对 GPT / Claude / Gemini 使用外部浏览器，DeepSeek 也改为启动本机 Chrome / Edge / Chromium 登录，避免内置 Chromium 访问官网时出现“环境不安全”等提示；登录完成后再把凭据导入对应独立分区。
+- `src/lib/external-login.js` 增加 `localStorage` 凭据读取：通过 CDP 附着系统浏览器页面目标，读取 DeepSeek 的 `userToken`，等待页面加载完成且令牌稳定 2.2 秒后再保存，同时导入 `deepseek.com` 域的 Cookie；GPT / Claude / Gemini 仍按各自登录 Cookie 判定。
+- `src/lib/web-catalog.js` 为 DeepSeek 标注 `storageKey: 'userToken'`；`src/lib/web-account.js` 的 Cookie 导入对 DeepSeek 允许只保存 `userToken`（Cookie 可选）。
+- `src/renderer/settings.js` 与 `settings.html` 将网页反代登录按钮和状态文案统一为“系统浏览器登录 / 正在打开系统浏览器”，同步更新相关登录失效提示文案。
+
+### 二、移除生产环境内置浏览器刷新
+
+- `src/lib/web-account.js` 在外部浏览器登录模式下不再启动隐藏的 DeepSeek 定时刷新窗口；遇到登录失效时清除本地失效登录态，由设置页重新通过系统浏览器登录。测试模式仍保留原有的内置登录与刷新路径。
+
+### 三、测试与文档
+
+- `tests/web-quota.test.js` 增加 DeepSeek 外部浏览器登录的 localStorage 读取、页面跳转/令牌轮换稳定等待与 Cookie 过滤断言；全部单元测试通过，`node tests/e2e-web.js`（41 项）与 `node tests/e2e-web-multi.js`（28 项）通过。
+- 更新 `README.md` 与 `README.en.md` 的 Windows 下载包名为 `Navi-1.3.13-win32-x64.zip`；版本号同步至 1.3.13。
+
+---
+
 ## 1.3.12
 
 版本号升至 **1.3.12**。本次修复 DeepSeek 网页对话每轮都新建网页会话并重发全部历史记录的问题。

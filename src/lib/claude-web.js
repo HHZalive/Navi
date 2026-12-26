@@ -37,7 +37,7 @@ function claudeError(message, status = 502, code = 'WEB_UPSTREAM') {
 function authMessage(status = 401) {
   return claudeError(
     status === 403
-      ? 'Claude 网页请求被 Cloudflare 或账号策略拦截，请在 Navi 的 Claude 登录窗口打开网页完成验证后重试。'
+      ? 'Claude 网页请求被 Cloudflare 或账号策略拦截，请在 Navi 设置中通过系统浏览器重新登录 Claude 网页账号后重试。'
       : 'Claude 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 Claude。',
     status === 403 ? 403 : 401,
     status === 403 ? 'WEB_CLAUDE_CHALLENGE' : 'WEB_AUTH_REQUIRED',
@@ -293,7 +293,7 @@ class ClaudeWebAdapter {
     if (signal && signal.aborted) throw abortError();
     if (state.error && !state.text.trim()) throw claudeError(state.error, 502, 'WEB_STREAM_ERROR');
     if (!state.text.trim() && !state.reasoning.trim()) {
-      throw claudeError('Claude 网页账号返回了空回复，请稍后重试；若网页要求验证，请重新打开登录窗口完成验证。', 502, 'WEB_EMPTY_RESPONSE');
+      throw claudeError('Claude 网页账号返回了空回复，请稍后重试；若网页要求验证，请通过系统浏览器重新登录 Claude 网页账号完成验证。', 502, 'WEB_EMPTY_RESPONSE');
     }
     return {
       text: state.text,

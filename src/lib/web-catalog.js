@@ -13,6 +13,7 @@ const WEB_VENDORS = [
     cookieUrl: 'https://chat.deepseek.com/',
     cookieDomains: ['deepseek.com'],
     authKind: 'localStorage',
+    storageKey: 'userToken',
     models: [
       { id: 'deepseek-web-default', label: 'DeepSeek 网页标准对话', model: 'default' },
       { id: 'deepseek-web-expert', label: 'DeepSeek 网页专家模式', model: 'expert' },

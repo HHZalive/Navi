@@ -2487,7 +2487,7 @@ async function handleWebLogin(vendor) {
     return await webAccount.login(id, { forceFresh: store.hasWebAuth(id) });
   } catch (err) {
     logError('webAccount.login', err);
-    return { ok: false, error: `无法打开网页登录窗口：${trimText(err && err.message ? err.message : err, 200)}` };
+    return { ok: false, error: `无法启动系统浏览器登录：${trimText(err && err.message ? err.message : err, 200)}` };
   }
 }
 

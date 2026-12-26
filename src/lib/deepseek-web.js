@@ -353,7 +353,7 @@ function httpErrorFrom(status, bodyText) {
     });
   }
   if (status === 403) {
-    return webError('DeepSeek 网页请求被拒绝（HTTP 403），请确认账号状态，或稍后在登录窗口打开网页完成验证。', {
+    return webError('DeepSeek 网页请求被拒绝（HTTP 403），请确认账号状态，或稍后通过系统浏览器重新登录网页账号完成验证。', {
       status: 403,
       code: 'WEB_FORBIDDEN',
     });
@@ -642,7 +642,7 @@ class DeepSeekWebAdapter {
     if (!res.ok) throw httpErrorFrom(res.status, raw);
     let data;
     try { data = raw ? JSON.parse(raw) : null; } catch (_) {
-      throw webError('DeepSeek 网页接口返回了非 JSON 响应，可能触发了人机验证，请稍后在登录窗口打开网页完成验证。', {
+      throw webError('DeepSeek 网页接口返回了非 JSON 响应，可能触发了人机验证，请稍后通过系统浏览器重新登录网页账号完成验证。', {
         status: 502,
         code: 'WEB_BAD_RESPONSE',
       });
@@ -862,7 +862,7 @@ class DeepSeekWebAdapter {
       throw webError(state.errorMessage, { status: 502, code: 'WEB_STREAM_ERROR' });
     }
     if (!state.answer.trim() && !state.reasoning.trim()) {
-      throw webError('DeepSeek 网页账号返回了空回复，请稍后重试；若网页要求验证，请重新打开登录窗口完成验证。', {
+      throw webError('DeepSeek 网页账号返回了空回复，请稍后重试；若网页要求验证，请通过系统浏览器重新登录网页账号完成验证。', {
         status: 502,
         code: 'WEB_EMPTY_RESPONSE',
       });

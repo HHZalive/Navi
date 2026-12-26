@@ -223,7 +223,7 @@ class ChatGptWebPage {
       }
       await delay(160, signal);
     }
-    if (required) throw gptError('ChatGPT 网页界面等待超时，请稍后重试；若网页要求登录或验证，请打开登录窗口处理。', 504, 'WEB_GPT_TIMEOUT');
+    if (required) throw gptError('ChatGPT 网页界面等待超时，请稍后重试；若网页要求登录或验证，请通过系统浏览器重新登录后重试。', 504, 'WEB_GPT_TIMEOUT');
     return last;
   }
 
@@ -250,7 +250,7 @@ class ChatGptWebPage {
         throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 GPT（ChatGPT）网页账号。', 401, 'WEB_AUTH_REQUIRED');
       }
       if (/just a moment|attention required|verify you are human/i.test(title)) {
-        throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
+        throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 设置中通过系统浏览器重新登录 GPT 网页账号后重试。', 403, 'WEB_GPT_CHALLENGE');
       }
       throw err;
     }
@@ -275,7 +275,7 @@ class ChatGptWebPage {
       this._debug('initial ' + JSON.stringify(initial));
       const before = { assistantCount: initial.assistantCount, userCount: initial.userCount };
       const focused = await this.worker.webContents.executeJavaScript(FOCUS_EDITOR_SCRIPT, true).catch(() => false);
-      if (!focused) throw gptError('无法聚焦 ChatGPT 网页输入框，请稍后重试或打开登录窗口检查页面。', 502, 'WEB_GPT_COMPOSER');
+      if (!focused) throw gptError('无法聚焦 ChatGPT 网页输入框，请稍后重试或通过系统浏览器重新登录后检查页面。', 502, 'WEB_GPT_COMPOSER');
       this._debug('focused');
       await this.worker.webContents.insertText(prompt);
       await delay(150, signal);
@@ -295,8 +295,8 @@ class ChatGptWebPage {
       if (!started) {
         const state = await this._state();
         if (state && /\/auth\/login|\/login\b/i.test(state.href || '')) throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 GPT（ChatGPT）网页账号。', 401, 'WEB_AUTH_REQUIRED');
-        if (state && /just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
-        throw gptError(`ChatGPT 网页没有开始回复（发送按钮：${clickResult}），可能页面结构变化、账号额度受限或需要验证；请在登录窗口打开 ChatGPT 检查后重试。`, 502, 'WEB_GPT_NOT_STARTED');
+        if (state && /just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 设置中通过系统浏览器重新登录 GPT 网页账号后重试。', 403, 'WEB_GPT_CHALLENGE');
+        throw gptError(`ChatGPT 网页没有开始回复（发送按钮：${clickResult}），可能页面结构变化、账号额度受限或需要验证；请通过系统浏览器重新登录后检查 ChatGPT 页面。`, 502, 'WEB_GPT_NOT_STARTED');
       }
       const deadline = Date.now() + 240000;
       let previousText = '';
@@ -310,7 +310,7 @@ class ChatGptWebPage {
         if (!state) continue;
         lastState = state;
         if (/\/auth\/login|\/login\b/i.test(state.href || '')) throw gptError('ChatGPT 网页账号未登录或登录已失效，请在 Navi 设置中重新登录 GPT（ChatGPT）账号。', 401, 'WEB_AUTH_REQUIRED');
-        if (/just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 的 GPT 登录窗口打开 chatgpt.com 完成验证后重试。', 403, 'WEB_GPT_CHALLENGE');
+        if (/just a moment|attention required|verify you are human/i.test(state.title || '')) throw gptError('ChatGPT 网页要求进行人机验证，请在 Navi 设置中通过系统浏览器重新登录 GPT 网页账号后重试。', 403, 'WEB_GPT_CHALLENGE');
         const text = String(state.text || '').trim();
         if (text && text !== previousText) {
           let delta = '';
@@ -335,7 +335,7 @@ class ChatGptWebPage {
       if (/rate limit|usage limit|too many requests|try again later|额度|次数已用完/i.test(body)) {
         throw gptError('ChatGPT 网页额度请求受限或已用尽，请稍后再试，并在网页确认账号额度。', 429, 'WEB_RATE_LIMIT');
       }
-      throw gptError('ChatGPT 网页回复超时，请稍后重试；若网页仍在显示停止按钮，可打开 GPT 登录窗口检查状态。', 504, 'WEB_GPT_TIMEOUT');
+      throw gptError('ChatGPT 网页回复超时，请稍后重试；若网页仍在显示停止按钮，可通过系统浏览器重新登录后检查状态。', 504, 'WEB_GPT_TIMEOUT');
     } catch (err) {
       if (!isAbort(err, signal)) {
         try { await this._interrupt(); } catch (_) { /* ignore */ }
