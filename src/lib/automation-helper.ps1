@@ -401,6 +401,34 @@ function Capture-WindowShot($w) {
       $g.Dispose()
     }
     if ($usedPrint) {
+      try {
+        # DPI 不敏感的旧式窗口经 PrintWindow 只会按逻辑尺寸绘制在左上角，其余区域透明；
+        # 这里检测实际绘制区域并放大到物理窗口尺寸，保证截图坐标与点击坐标使用同一比例。
+        $paintW = $ww
+        $paintH = $wh
+        $scanY = [int]($wh / 2)
+        for ($px = $ww - 1; $px -ge 0; $px--) {
+          if ($bmp.GetPixel($px, $scanY).A -gt 0) { $paintW = $px + 1; break }
+        }
+        $scanX = [int]($paintW / 2)
+        if ($scanX -ge $ww) { $scanX = $ww - 1 }
+        for ($py = $wh - 1; $py -ge 0; $py--) {
+          if ($bmp.GetPixel($scanX, $py).A -gt 0) { $paintH = $py + 1; break }
+        }
+        if ($paintW -gt 0 -and $paintH -gt 0 -and ($paintW -lt ($ww - 2) -or $paintH -lt ($wh - 2)) -and $paintW -ge [int]($ww * 0.5) -and $paintH -ge [int]($wh * 0.5)) {
+          $scaled = New-Object System.Drawing.Bitmap($ww, $wh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+          $sg = [System.Drawing.Graphics]::FromImage($scaled)
+          try {
+            $sg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $sg.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $srcRect = New-Object System.Drawing.Rectangle(0, 0, $paintW, $paintH)
+            $dstRect = New-Object System.Drawing.Rectangle(0, 0, $ww, $wh)
+            $sg.DrawImage($bmp, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
+          } finally { $sg.Dispose() }
+          $bmp.Dispose()
+          $bmp = $scaled
+        }
+      } catch { }
       try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
       Move-Item -LiteralPath $tmp -Destination $out -Force
       return @{ path = $out; width = $ww; height = $wh; screenX = [int]$w.X; screenY = [int]$w.Y; method = 'printwindow' }
