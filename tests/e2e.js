@@ -144,6 +144,7 @@ function startMockServer() {
       }
       // 当前轮场景只依据本轮用户消息或本轮工具调用 ID 判断，避免被历史对话里的关键词干扰。
       const isAutoClickScenario = latestToolIds.includes('call_auto_') || last.includes('自动化操作测试');
+      const isAutoBatchScenario = latestToolIds.includes('call_batch_') || last.includes('自动化批量测试');
       const isAutoGuardScenario = latestToolIds.includes('call_guard_') || last.includes('直接点击测试');
       const isAutoCancelScenario = latestToolIds.includes('call_cancel_') || last.includes('自动化取消测试');
       const isToolUnsupportedScenario = last.includes('不支持工具测试');
@@ -209,6 +210,28 @@ function startMockServer() {
           return;
         }
         sendFinalText('已完成填写文件名、保存并输入“你好 Navi”。');
+        return;
+      }
+
+      if (isAutoBatchScenario && hasTools) {
+        if (toolCount === 0) {
+          sendToolCalls([{ id: 'call_batch_observe', name: 'desktop_observe', args: {} }]);
+          return;
+        }
+        if (toolCount === 1) {
+          sendToolCalls([{
+            id: 'call_batch_run',
+            name: 'desktop_batch',
+            args: {
+              actions: [
+                { tool: 'desktop_click', args: { x: 320, y: 180 } },
+                { tool: 'desktop_type', args: { text: '批量你好', element_id: 'e1' } },
+              ],
+            },
+          }]);
+          return;
+        }
+        sendFinalText('已完成批量操作。');
         return;
       }
 
@@ -1527,7 +1550,27 @@ async function testDesktopAutomation(mock) {
   const lastCancelMsg = convCancel.messages[convCancel.messages.length - 1];
   check(lastCancelMsg.status === 'cancelled' && lastCancelMsg.meta.tools && lastCancelMsg.meta.tools[0].status === 'stopped', '取消时运行中的工具步骤标记为 stopped');
 
-  // 4) 模型接口不支持 tools 时自动降级为普通对话并告知模型
+  // 4) desktop_batch 一次下发多个低层动作，整批只观察一次
+  const callsBeforeBatch = (await app.evaluate(() => global.__daTest.getAutomationCalls())).length;
+  const beforeBatch = mock.state.requests.length;
+  await sendPrompt(page, '自动化批量测试');
+  const batchDone = await waitLastCard(page, 'doneInclude', '已完成批量操作', 15000);
+  check(batchDone.text.includes('已完成批量操作'), 'desktop_batch 多动作批次完成后收到最终回复');
+  const batchReqs = mock.state.requests.slice(beforeBatch);
+  check(batchReqs.length === 3, 'desktop_batch 只产生 3 次模型请求（观察 -> 批量动作 -> 总结）');
+  const batchToolMsg = batchReqs[2] && batchReqs[2].body.messages.find((m) => m.role === 'tool' && m.tool_call_id === 'call_batch_run');
+  check(Boolean(batchToolMsg) && String(batchToolMsg.content).includes('已连续执行 2 个动作'), 'desktop_batch 工具结果回传批量动作摘要');
+  check(batchReqs[2].hasImagePart === true, 'desktop_batch 整批结束后只附带一次新窗口截图');
+  const batchCalls = (await app.evaluate(() => global.__daTest.getAutomationCalls())).slice(callsBeforeBatch);
+  const batchClick = batchCalls.find((c) => c.name === 'desktop_click');
+  const batchType = batchCalls.find((c) => c.name === 'desktop_type');
+  check(Boolean(batchClick) && batchClick.args.x === 320 && batchClick.args.y === 180, 'desktop_batch 内坐标点击按最新截图换算后执行');
+  check(Boolean(batchType) && batchType.args.text === '批量你好' && batchType.args.element_id === 'e1', 'desktop_batch 内后续输入动作复用同批上下文执行');
+  const convBatch = readJson(path.join(dataDir, 'conversation.json'));
+  const lastBatchMsg = convBatch.messages[convBatch.messages.length - 1];
+  check(lastBatchMsg.status === 'done' && lastBatchMsg.meta.tools.some((t) => t.name === 'desktop_batch' && t.status === 'done'), 'desktop_batch 工具步骤记录为完成');
+
+  // 5) 模型接口不支持 tools 时自动降级为普通对话并告知模型
   const beforeUnsupported = mock.state.requests.length;
   await sendPrompt(page, '不支持工具测试');
   const unsupportedDone = await waitLastCard(page, 'doneInclude', '不支持工具调用', 15000);

@@ -15,6 +15,7 @@ const DESKTOP_TOOL_NAMES = [
   'desktop_screenshot',
   'desktop_launch',
   'desktop_observe',
+  'desktop_batch',
   'desktop_invoke',
   'desktop_set_value',
   'desktop_click',
@@ -26,6 +27,19 @@ const DESKTOP_TOOL_NAMES = [
   'desktop_focus',
   'desktop_wait',
 ];
+
+const DESKTOP_BATCH_TOOLS = [
+  'desktop_invoke',
+  'desktop_set_value',
+  'desktop_click',
+  'desktop_move',
+  'desktop_type',
+  'desktop_key',
+  'desktop_scroll',
+  'desktop_drag',
+  'desktop_wait',
+];
+const MAX_DESKTOP_BATCH_ACTIONS = 8;
 
 const TOOL_DEFINITIONS = [
   {
@@ -70,6 +84,33 @@ const TOOL_DEFINITIONS = [
           title: { type: 'string', description: '可选，目标窗口标题包含的文字' },
         },
         required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'desktop_batch',
+      description: '首选：一次想好后连续执行 1-8 个不依赖中途新画面的低层桌面动作（推荐 2-8 个）。把同一屏内确定能连续完成的动作按顺序放进 actions 数组，客户端会连续执行并在整批结束后统一截图观察。例如：点击输入框 → 输入文字 → 按键；调用菜单项 → 调用下一项；填写多个输入框 → 调用保存。不要每次只做一个动作就停下来重新观察，除非确实需要看新窗口、菜单、对话框或操作结果。actions 中不支持 desktop_observe / desktop_screenshot / desktop_launch / desktop_focus / desktop_windows，也不要嵌套 desktop_batch。',
+      parameters: {
+        type: 'object',
+        properties: {
+          actions: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 8,
+            description: '按执行顺序排列的低层桌面动作列表',
+            items: {
+              type: 'object',
+              properties: {
+                tool: { type: 'string', enum: DESKTOP_BATCH_TOOLS, description: '要执行的低层工具名' },
+                args: { type: 'object', description: '该工具的参数对象，与单独调用对应工具时相同，例如 {"element_id":"e3"} 或 {"text":"你好"}' },
+              },
+              required: ['tool', 'args'],
+            },
+          },
+        },
+        required: ['actions'],
       },
     },
   },
@@ -233,6 +274,37 @@ const TOOL_DEFINITIONS = [
 
 function toolDefinitions() {
   return JSON.parse(JSON.stringify(TOOL_DEFINITIONS));
+}
+
+function normalizeDesktopBatchActions(rawActions) {
+  if (!Array.isArray(rawActions) || rawActions.length === 0) {
+    return { ok: false, error: 'desktop_batch 的 actions 必须是非空数组。' };
+  }
+  if (rawActions.length > MAX_DESKTOP_BATCH_ACTIONS) {
+    return { ok: false, error: `desktop_batch 单批最多 ${MAX_DESKTOP_BATCH_ACTIONS} 个动作。` };
+  }
+  const actions = [];
+  for (let i = 0; i < rawActions.length; i += 1) {
+    const item = rawActions[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, error: `desktop_batch 第 ${i + 1} 个动作必须是对象。` };
+    }
+    const tool = String(item.tool || item.action || item.name || '').trim();
+    if (!DESKTOP_BATCH_TOOLS.includes(tool)) {
+      return { ok: false, error: `desktop_batch 第 ${i + 1} 个动作不支持：${tool || '（空）'}。可用动作：${DESKTOP_BATCH_TOOLS.join('、')}。` };
+    }
+    let args = {};
+    if (item.args && typeof item.args === 'object' && !Array.isArray(item.args)) {
+      args = { ...item.args };
+    } else {
+      for (const key of Object.keys(item)) {
+        if (key === 'tool' || key === 'action' || key === 'name' || key === 'args') continue;
+        args[key] = item[key];
+      }
+    }
+    actions.push({ tool, args });
+  }
+  return { ok: true, actions };
 }
 
 function isDesktopTool(name) {
@@ -751,11 +823,14 @@ module.exports = {
   AUTOMATION_HELPER_SOURCE: HELPER_SOURCE,
   AUTOMATION_NATIVE_DLL_SOURCE: NATIVE_DLL_SOURCE,
   DESKTOP_TOOL_NAMES,
+  DESKTOP_BATCH_TOOLS,
+  MAX_DESKTOP_BATCH_ACTIONS,
   TOOL_DEFINITIONS,
   AutomationExecutor,
   asciiJson,
   ensureHelperInstalled,
   helperErrorText,
   isDesktopTool,
+  normalizeDesktopBatchActions,
   toolDefinitions,
 };

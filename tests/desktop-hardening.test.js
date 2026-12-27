@@ -8,6 +8,7 @@ const path = require('path');
 
 const { streamChat } = require('../src/lib/openai');
 const { MAX_FILE_BYTES, buildAttachmentPayload } = require('../src/lib/attachments');
+const { toolDefinitions, isDesktopTool, normalizeDesktopBatchActions } = require('../src/lib/automation');
 
 function startServer(handler) {
   return new Promise((resolve) => {
@@ -114,7 +115,26 @@ async function run() {
     }
   }
 
-  console.log('桌面加固测试通过：5 组');
+  // 6. desktop_batch 工具定义与批量动作校验。
+  {
+    const defs = toolDefinitions();
+    const batchDef = defs.find((d) => d && d.function && d.function.name === 'desktop_batch');
+    assert(batchDef, '工具定义应包含 desktop_batch');
+    assert(isDesktopTool('desktop_batch'), 'desktop_batch 应识别为桌面工具');
+    const ok = normalizeDesktopBatchActions([
+      { tool: 'desktop_click', args: { x: 10, y: 20 } },
+      { tool: 'desktop_type', text: '你好', element_id: 'e1' },
+    ]);
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(ok.actions.length, 2);
+    assert.deepStrictEqual(ok.actions[0], { tool: 'desktop_click', args: { x: 10, y: 20 } });
+    assert.deepStrictEqual(ok.actions[1], { tool: 'desktop_type', args: { text: '你好', element_id: 'e1' } });
+    assert.strictEqual(normalizeDesktopBatchActions([]).ok, false);
+    assert.strictEqual(normalizeDesktopBatchActions([{ tool: 'desktop_observe', args: {} }]).ok, false);
+    assert.strictEqual(normalizeDesktopBatchActions(Array(9).fill({ tool: 'desktop_key', args: { keys: 'Enter' } })).ok, false);
+  }
+
+  console.log('桌面加固测试通过：6 组');
 }
 
 run().catch((err) => {

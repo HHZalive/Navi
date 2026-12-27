@@ -30,7 +30,7 @@ const {
   findMentionedFiles, listDirectoryNames,
 } = require('./lib/attachments');
 const { ocrImage } = require('./lib/ocr');
-const { toolDefinitions, isDesktopTool } = require('./lib/automation');
+const { toolDefinitions, isDesktopTool, normalizeDesktopBatchActions } = require('./lib/automation');
 const {
   SEND_IMAGE_TOOL, MAX_SENT_IMAGES, loadImagePayload, collectMarkdownImages,
   listPageImages, collectNewPageImages,
@@ -126,7 +126,7 @@ const MAX_TOOL_CALLS = 240;
 const MAX_DESKTOP_ACTIONS_PER_BATCH = 8;
 const DESKTOP_POST_ACTION_SETTLE_MS = 220;
 const DESKTOP_POST_LAUNCH_SETTLE_MS = 900;
-const DESKTOP_BATCH_BOUNDARY_TOOLS = new Set(['desktop_observe', 'desktop_screenshot', 'desktop_windows', 'desktop_launch', 'desktop_focus']);
+const DESKTOP_BATCH_BOUNDARY_TOOLS = new Set(['desktop_observe', 'desktop_screenshot', 'desktop_windows', 'desktop_launch', 'desktop_focus', 'desktop_batch']);
 const DESKTOP_MUTATING_TOOLS = new Set(['desktop_invoke', 'desktop_set_value', 'desktop_click', 'desktop_move', 'desktop_type', 'desktop_key', 'desktop_scroll', 'desktop_drag']);
 const REPLY_DISCIPLINE = '回复约束（每轮生效）：直接回答或直接执行，说完即止。无论对话已经进行多少轮，都不得在结尾追加“要我把这些答案填入当前页面吗？”“需要我……吗？”“要我帮你……吗？”“要我继续吗？”等反问、客套或下一步提议。用户已明确要求填写、点击、打开或操作时，直接调用工具完成，不先询问是否执行；只有付款、删除重要数据、发送重要消息等不可逆操作才在操作前确认。';
 const pendingWebImages = { gpt: [], gemini: [] };
@@ -909,8 +909,9 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     lines.push('你可以读取用户发消息时最近使用的窗口和网页，以及覆盖所有显示器的完整屏幕截图：本轮已附带 [当前屏幕上下文]，其中包含覆盖所有显示器的完整虚拟桌面截图，可能另附当前窗口的放大截图，以及窗口标题、网址和文字层。读取页面文字、选项顺序、字母标号或小字时以截图画面（优先放大截图）为准；文字层可能漏项，不能因为文字层没有就否认画面内容。不要再调用 desktop_screenshot 或让用户重发网址、正文、截图。');
   }
   if (computerControlEnabled) {
-    lines.push('本轮已启用桌面自动化工具（desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_type / desktop_key / desktop_focus / desktop_wait / desktop_click / desktop_scroll / desktop_drag / desktop_windows / desktop_screenshot）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
-    lines.push('桌面动作支持连续批处理：同一轮回复可以按顺序发起多个 desktop_* 调用（最多 8 个），例如 desktop_set_value → desktop_set_value → desktop_invoke，或 desktop_click → desktop_type → desktop_key；客户端会连续执行，整批结束后才统一截图观察，不要在每个动作之间等待截图或调用 desktop_move。只把确定连续、不依赖中途新画面的动作放在同一批；需要看新窗口、菜单、对话框或操作结果时，单独调用 desktop_observe（或利用整批结束后的自动观察）拿到新画面再决定下一步。desktop_observe / desktop_screenshot / desktop_windows / desktop_launch / desktop_focus 会结束当前批次，同批其后的调用会被跳过；某个动作失败后，本批其余桌面动作也会跳过。');
+    lines.push('本轮已启用桌面自动化工具（desktop_launch / desktop_observe / desktop_batch / desktop_invoke / desktop_set_value / desktop_type / desktop_key / desktop_focus / desktop_wait / desktop_click / desktop_scroll / desktop_drag / desktop_windows / desktop_screenshot）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
+    lines.push('先想好再操作：每次行动前先根据最新观察在内部想好接下来 2–4 步，然后把不依赖中途新画面的低层动作一次性放进 desktop_batch（2–8 个动作按顺序执行），例如 desktop_click → desktop_type → desktop_key，或 desktop_set_value → desktop_set_value → desktop_invoke。优先使用 desktop_batch，不要每次只做一个 desktop_click / desktop_type / desktop_key 就停下来等待截图再思考；只有确实需要看新窗口、菜单、对话框或操作结果时，才结束本批等新观察。desktop_batch 内不可嵌套 desktop_observe / desktop_screenshot / desktop_launch / desktop_focus / desktop_windows，需要这些时先单独调用，拿到新观察后再批量执行后续动作。');
+    lines.push('桌面动作支持连续批处理：同一轮回复可以按顺序发起多个 desktop_* 调用（最多 8 个），例如 desktop_set_value → desktop_set_value → desktop_invoke，或 desktop_click → desktop_type → desktop_key；客户端会连续执行，整批结束后才统一截图观察，不要在每个动作之间等待截图或调用 desktop_move。只把确定连续、不依赖中途新画面的动作放在同一批；需要看新窗口、菜单、对话框或操作结果时，单独调用 desktop_observe（或利用整批结束后的自动观察）拿到新画面再决定下一步。desktop_observe / desktop_screenshot / desktop_windows / desktop_launch / desktop_focus / desktop_batch 会结束当前批次，同批其后的调用会被跳过；某个动作失败后，本批其余桌面动作也会跳过。');
     lines.push('多步任务先在内部列出 2–4 个简短阶段（不要输出给用户），每批动作后核对当前阶段是否完成、下一步是什么；如果系统提示“连续执行相同桌面动作后界面没有变化”，立即换策略（改用最新 element_id 语义控件、快捷键或重新 desktop_observe），不要继续盲点同一位置。任务完成后直接简洁汇报，不要在正文里反问用户是否继续或是否填入页面。');
     lines.push('查询天气、汇率、新闻、比分等可在线查到的实时信息时，优先调用 web_search（天气查询可直接传城市名），依据结果直接回答，不要为查这类信息打开浏览器或操控桌面；结果不完整或查不到时只说明缺少的范围，不做额外解释。');
     lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 navi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
@@ -1164,6 +1165,7 @@ const TOOL_LABELS = {
   desktop_screenshot: '截取全屏',
   desktop_launch: '打开应用',
   desktop_observe: '观察窗口',
+  desktop_batch: '批量操作',
   desktop_invoke: '调用控件',
   desktop_set_value: '填写控件',
   desktop_click: '点击',
@@ -1259,6 +1261,10 @@ function describeToolRunning(name, args) {
   if (name === 'desktop_windows') return '查看当前打开的窗口…';
   if (name === 'desktop_screenshot') return '截取所有显示器的完整屏幕…';
   if (name === 'desktop_observe') return args.window_id || args.title ? `观察窗口 ${trimText(String(args.window_id || args.title), 24)}…` : '观察当前窗口…';
+  if (name === 'desktop_batch') {
+    const list = Array.isArray(args.actions) ? args.actions : [];
+    return `批量执行 ${list.length} 个动作（${trimText(list.map((a) => toolLabel(a && (a.tool || a.action || a.name))).join(' → '), 42)}）…`;
+  }
   if (name === 'desktop_invoke') return `调用控件 ${trimText(String(args.element_id || ''), 12)}…`;
   if (name === 'desktop_set_value') return `填写控件 ${trimText(String(args.element_id || ''), 12)}…`;
   if (name === 'desktop_click') return args.element_id ? `点击控件 ${trimText(String(args.element_id), 12)}…` : `点击 (${args.x}, ${args.y})…`;
@@ -1371,6 +1377,56 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
     return done('done', `已发送图片：${trimText(loaded.image.name, 26)}`, {
       ok: true,
       summary: '图片已附在回复下方，用户可以直接在 Navi 里看到。',
+    });
+  }
+
+  if (name === 'desktop_batch') {
+    const normalized = normalizeDesktopBatchActions(parsedArgs.actions);
+    if (!normalized.ok) {
+      const message = normalized.error;
+      return done('error', message, { ok: false, error: message });
+    }
+    const results = [];
+    for (let i = 0; i < normalized.actions.length; i += 1) {
+      if (job && job.cancelled) {
+        return done('error', '已停止', { ok: false, error: '操作已取消。', cancelled: true });
+      }
+      if (job && job.toolLog && job.toolLog.length >= MAX_TOOL_CALLS) {
+        const message = '已达到工具调用次数上限，未执行剩余批量动作。';
+        return done('error', message, { ok: false, error: message });
+      }
+      const sub = normalized.actions[i];
+      const subMessage = sub.args && Object.keys(sub.args).length ? JSON.stringify(sub.args) : '{}';
+      const subRes = await executeAutomationTool(
+        job,
+        executor,
+        { function: { name: sub.tool, arguments: subMessage } },
+        step,
+        lastShotMeta,
+        batchState
+      );
+      const item = {
+        tool: sub.tool,
+        ok: Boolean(subRes && subRes.ok),
+        summary: subRes && subRes.summary ? String(subRes.summary) : '',
+      };
+      results.push(item);
+      if (!item.ok) {
+        const reason = subRes && subRes.error ? String(subRes.error) : '动作失败。';
+        const summary = `批量第 ${i + 1}/${normalized.actions.length} 个动作未成功（${toolLabel(sub.tool)}）：${trimText(reason, 60)}`;
+        return done('error', summary, {
+          ok: false,
+          error: reason,
+          completed: results.slice(0, i),
+          failed: item,
+        });
+      }
+    }
+    const actionSummary = results.map((r) => r.summary).filter(Boolean).join(' → ');
+    return done('done', `已连续执行 ${results.length} 个动作`, {
+      ok: true,
+      summary: `已连续执行 ${results.length} 个动作：${trimText(actionSummary, 180)}。请查看随后的新窗口观察再决定下一步。`,
+      actions: results,
     });
   }
 
@@ -1759,6 +1815,7 @@ function buildObservationText(step, obs) {
     lines.push('该窗口没有读取到可交互控件（可能是自绘/游戏/远程界面）。请直接依据这张窗口截图，用 desktop_click / desktop_scroll / desktop_drag 的窗口截图坐标（左上角 0,0）操作，文字输入用 desktop_type / desktop_key。');
   }
   lines.push('请先核对截图与控件状态：刚才的操作是否生效、界面是否切换到了新窗口/对话框。需要继续时使用本次观察中的 element_id；旧观察的 element_id 已失效。只有没有合适控件时才使用窗口截图坐标（不是整个桌面坐标）。');
+  lines.push('继续操作时先想好接下来 2–4 步：不需要中途新画面的连续动作请一次性放进 desktop_batch（2–8 个动作按顺序执行），不要只做一个 desktop_click / desktop_type / desktop_key 就停下来重新观察；只有确实需要查看新窗口、菜单或操作结果时才单独调用 desktop_observe。');
   lines.push('如果任务已经完成，不要再调用工具，直接用中文简洁汇报实际完成的操作和结果；若还需要用户确认或补充信息，也请直接说明。');
   return lines.join('\n');
 }
@@ -1769,10 +1826,24 @@ function buildToolFailureObservation(step, obs) {
 }
 
 function desktopMutationSignature(toolCalls) {
-  return (Array.isArray(toolCalls) ? toolCalls : [])
-    .filter((tc) => tc && tc.function && DESKTOP_MUTATING_TOOLS.has(tc.function.name))
-    .map((tc) => `${tc.function.name}:${tc.function.arguments || '{}'}`)
-    .join('|');
+  const parts = [];
+  for (const tc of (Array.isArray(toolCalls) ? toolCalls : [])) {
+    const name = tc && tc.function ? tc.function.name : '';
+    const rawArgs = tc && tc.function ? (tc.function.arguments || '{}') : '{}';
+    if (name === 'desktop_batch') {
+      try {
+        const parsed = JSON.parse(rawArgs);
+        const actions = Array.isArray(parsed && parsed.actions) ? parsed.actions : [];
+        for (const a of actions) {
+          const subTool = a && (a.tool || a.action || a.name);
+          if (DESKTOP_MUTATING_TOOLS.has(subTool)) parts.push(`${subTool}:${JSON.stringify((a && a.args) || {})}`);
+        }
+      } catch (_) { /* 参数无效时由执行阶段报错 */ }
+      continue;
+    }
+    if (DESKTOP_MUTATING_TOOLS.has(name)) parts.push(`${name}:${rawArgs}`);
+  }
+  return parts.join('|');
 }
 
 function observationFingerprint(obs) {

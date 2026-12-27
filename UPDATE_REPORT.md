@@ -2,6 +2,28 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.17
+
+版本号升至 **1.3.17**。本次为桌面操控新增一次下发多个连续动作的批量工具并强化“先想好再操作”约束，减少云端模型逐动作往返造成的“点一下、停一下”。Windows 与 Linux 共用主循环逻辑。
+
+### 一、新增 `desktop_batch` 批量工具
+
+- `src/lib/automation.js` 新增 `desktop_batch` 工具定义：一次调用可携带 1–8 个按顺序执行的低层动作（调用控件、填写、点击、移动、输入、按键、滚动、拖拽、等待）；新增 `normalizeDesktopBatchActions` 校验动作数量、工具名与参数，禁止嵌套观察、截图、启动、聚焦、列窗口或再次批量。
+- `src/main.js` 的 `executeAutomationTool` 支持递归执行 `desktop_batch` 内动作：整批连续执行，失败立即中止并回报已完成与失败项；整批结束后只做一次统一观察，不再每个动作单独截图等待。
+- 批量动作纳入重复动作检测签名，并将 `desktop_batch` 设为当前批次边界工具。
+
+### 二、强化“先想好再操作”提示词
+
+- `src/main.js` 系统提示词与每次观察消息补充约束：每次行动前先在内部规划 2–4 步，把不依赖中途新画面的连续动作一次性放进 `desktop_batch`（推荐 2–8 个），只有需要查看新窗口、菜单或操作结果时才单独观察。
+- 提示模型优先使用 `desktop_batch`，不要每个 `desktop_click` / `desktop_type` / `desktop_key` 都停下来等待新截图；任务完成后直接汇报，减少多余反问。
+
+### 三、测试
+
+- `tests/desktop-hardening.test.js` 增加 `desktop_batch` 工具定义与动作校验断言。
+- `tests/e2e.js` 增加批量操作场景，验证 `desktop_batch` 一次执行多个动作、整批只观察一次、坐标换算与步骤状态记录；`npm test` 全部通过，`E2E_ONLY=automation node tests/e2e.js` 51 项通过。
+
+---
+
 ## 1.3.16
 
 版本号升至 **1.3.16**。本次按 QwenDive 的控制链思路优化桌面操控响应速度与防重复盲点，不改动桌面自动化工具接口，Windows 与 Linux 共用主循环逻辑同步生效。
