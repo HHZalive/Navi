@@ -355,6 +355,13 @@ function helperErrorText(raw) {
   if (s === 'set_cursor_failed') return '无法移动鼠标指针，坐标可能超出屏幕范围或桌面不可交互。';
   if (s === 'window_not_found') return '没有找到匹配的窗口，请调用 desktop_windows 查看当前窗口列表。';
   if (s === 'window_offscreen') return '目标窗口当前不在可见屏幕范围内。';
+  if (s === 'focus_failed') return '无法将目标窗口切到前台并取得输入焦点，操作已中止；请检查是否有系统弹窗、锁屏或窗口管理器限制，并重新观察窗口。';
+  if (s === 'elevation_required') return '目标窗口以管理员身份运行，而 Navi 权限较低，系统会拦截鼠标/键盘注入。请以管理员身份重新启动 Navi，或改用普通权限运行的目标窗口。';
+  if (s === 'input_blocked') return '系统拦截了鼠标或键盘输入注入（目标窗口可能以管理员身份运行，或桌面处于安全/锁定状态），操作未生效。';
+  if (s === 'point_obstructed') return '目标位置被其他窗口遮挡，无法可靠点击；请先切换到目标窗口或重新观察后再操作。';
+  if (s === 'set_value_unverified') return '填写后的内容与目标值不一致，未读回确认，已中止后续操作；请重新观察窗口后再处理。';
+  if (s === 'element_readonly') return '该控件当前为只读，不能直接填写。';
+  if (s === 'dpi_init_failed') return '屏幕 DPI 感知初始化失败，无法保证坐标精确，已中止桌面自动化。';
   if (s === 'empty_key') return '按键不能为空。';
   if (s.startsWith('unknown_key:')) return `不支持的按键：${s.slice('unknown_key:'.length)}`;
   if (s === 'empty_target') return '启动目标不能为空。';
@@ -674,6 +681,9 @@ class AutomationExecutor {
       if (name === 'desktop_windows') return { ok: true, windows: [this._mockWindow()] };
       if (name === 'desktop_launch' || name === 'desktop_focus') return { ok: true, window: this._mockWindow() };
       if (name === 'desktop_invoke') return { ok: true, action: 'invoke', target: { type: 'Button', name: '保存(S)' } };
+      if (name === 'desktop_set_value' && String(args.value || '') === '__NAVI_TEST_UNVERIFIED__') {
+        return { ok: true, verified: false, value: 'mismatch', action: 'type' };
+      }
       if (name === 'desktop_set_value') return { ok: true, verified: true, value: String(args.value || ''), action: 'set_value' };
       return { ok: true };
     }

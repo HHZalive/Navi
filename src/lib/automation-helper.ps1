@@ -5,26 +5,32 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } 
 if (-not $ResultDir) { $ResultDir = Join-Path $env:TEMP 'NaviAutomation' }
 [void](New-Item -ItemType Directory -Force -Path $ResultDir)
 
+$nativeDll = Join-Path $PSScriptRoot 'NaviNative.dll'
+if (-not (Test-Path -LiteralPath $nativeDll)) { throw 'missing_native_dll' }
+$nativeBytes = [System.IO.File]::ReadAllBytes($nativeDll)
+[void][System.Reflection.Assembly]::Load($nativeBytes)
+$dpiOk = $false
+try { $dpiOk = [bool][NaviInput]::Init() } catch { $dpiOk = $false }
+if (-not $dpiOk) { throw 'dpi_init_failed' }
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
-$nativeDll = Join-Path $PSScriptRoot 'NaviNative.dll'
-if (-not (Test-Path -LiteralPath $nativeDll)) { throw 'missing_native_dll' }
-$nativeBytes = [System.IO.File]::ReadAllBytes($nativeDll)
-[void][System.Reflection.Assembly]::Load($nativeBytes)
-[NaviInput]::Init()
-
 $script:lastHwnd = [long]0
 $script:lastOwnerHwnd = [long]0
-$script:stored = New-Object System.Collections.ArrayList
+$script:obsHwnd = [long]0
+$script:stored = @{}
 $script:jsonElements = New-Object System.Collections.ArrayList
 $script:candidates = $null
 $script:walker = $null
 $script:visited = 0
 $script:listItemCount = 0
 $script:textCount = 0
+$script:nameEditCount = 0
+$script:candSeq = 0
+$script:eidSeq = [long]0
 $script:winRectLeft = 0
 $script:winRectTop = 0
 $script:winRectRight = 0
@@ -34,6 +40,12 @@ function Get-Arg($obj, [string]$name, $default) {
   $p = $obj.PSObject.Properties[$name]
   if ($null -ne $p) { return $p.Value }
   return $default
+}
+
+function Clear-ObservedElements {
+  $script:stored = @{}
+  $script:jsonElements = New-Object System.Collections.ArrayList
+  $script:obsHwnd = [long]0
 }
 
 function Convert-WinInfo($w) {
@@ -56,39 +68,49 @@ function Resolve-Window($hwndRaw, $titleRaw, [bool]$preferDialog) {
   $wins = [NaviInput]::ListWindows($false)
   $target = $null
   $requestedId = [long]0
+  $hasExplicitId = $false
+  $hasExplicitTitle = $false
   if ($null -ne $hwndRaw -and [string]$hwndRaw -ne '') {
     try { $requestedId = [long]$hwndRaw } catch { $requestedId = [long]0 }
+    if ($requestedId -gt 0) { $hasExplicitId = $true }
   }
-  if ($requestedId -gt 0) {
+  $titleNeedle = ''
+  if ($null -ne $titleRaw -and [string]$titleRaw -ne '') {
+    $titleNeedle = ([string]$titleRaw).ToLowerInvariant()
+    $hasExplicitTitle = $true
+  }
+  if ($hasExplicitId) {
     foreach ($w in $wins) { if ([long]$w.Handle -eq $requestedId) { $target = $w; break } }
-  }
-  if ($null -eq $target -and $null -ne $titleRaw -and [string]$titleRaw -ne '') {
-    $needle = ([string]$titleRaw).ToLowerInvariant()
+    if ($null -eq $target) { return $null }
+  } elseif ($hasExplicitTitle) {
     foreach ($w in $wins) {
-      if (([string]$w.Title).ToLowerInvariant().Contains($needle)) { $target = $w; break }
+      if (([string]$w.Title).ToLowerInvariant().Contains($titleNeedle)) { $target = $w; break }
     }
-  }
-  if ($null -eq $target -and $script:lastHwnd -gt 0) {
-    foreach ($w in $wins) { if ([long]$w.Handle -eq $script:lastHwnd) { $target = $w; break } }
-    if ($null -eq $target -and $script:lastOwnerHwnd -gt 0) {
-      foreach ($w in $wins) { if ([long]$w.Handle -eq $script:lastOwnerHwnd) { $target = $w; break } }
+    if ($null -eq $target) { return $null }
+  } else {
+    if ($script:lastHwnd -gt 0) {
+      foreach ($w in $wins) { if ([long]$w.Handle -eq $script:lastHwnd) { $target = $w; break } }
+      if ($null -eq $target -and $script:lastOwnerHwnd -gt 0) {
+        foreach ($w in $wins) { if ([long]$w.Handle -eq $script:lastOwnerHwnd) { $target = $w; break } }
+      }
     }
-  }
-  if ($null -eq $target) {
-    foreach ($w in $wins) { if ([bool]$w.Foreground) { $target = $w; break } }
-  }
-  if ($null -eq $target) {
-    $bestArea = 0
-    foreach ($w in $wins) {
-      $area = [int]$w.Width * [int]$w.Height
-      if ($area -gt $bestArea -and [string]$w.Title -ne 'Microsoft Text Input Application') {
-        $bestArea = $area
-        $target = $w
+    if ($null -eq $target) {
+      foreach ($w in $wins) { if ([bool]$w.Foreground) { $target = $w; break } }
+    }
+    if ($null -eq $target) {
+      $bestArea = 0
+      foreach ($w in $wins) {
+        $area = [int]$w.Width * [int]$w.Height
+        if ($area -gt $bestArea -and [string]$w.Title -ne 'Microsoft Text Input Application') {
+          $bestArea = $area
+          $target = $w
+        }
       }
     }
   }
   if ($null -eq $target) { return $null }
-  if ($preferDialog) {
+  # Explicit window_id must stay on that handle; title match may promote to its active modal dialog.
+  if ($preferDialog -and -not $hasExplicitId) {
     $dlg = [NaviInput]::FindOwnedDialog([long]$target.Handle)
     if ($null -ne $dlg) { $target = $dlg }
   }
@@ -140,9 +162,15 @@ function Get-ElementValue($el, $ct, $patterns, [bool]$isPassword) {
   return $val
 }
 
+function Normalize-TextForCompare([string]$s) {
+  if ($null -eq $s) { return '' }
+  return (($s -replace "`r`n", "`n") -replace "`r", "`n").TrimEnd("`r", "`n")
+}
+
 function Consider-Element($el) {
   $c = $null
   try { $c = $el.Current } catch { return }
+  try { if ([bool]$c.IsOffscreen) { return } } catch {}
   $ct = ([string]$c.ControlType.ProgrammaticName) -replace '^ControlType\.', ''
   $b = $c.BoundingRectangle
   if ($b.IsEmpty -or $b.Width -le 0 -or $b.Height -le 0) { return }
@@ -168,10 +196,12 @@ function Consider-Element($el) {
   $isPassword = $false
   try { $isPassword = [bool]$c.IsPassword } catch {}
   $canSetValue = $false
+  $readOnly = $false
   if ($pats -contains 'Value') {
     try {
       $vp0 = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-      $canSetValue = -not [bool]$vp0.Current.IsReadOnly
+      $readOnly = [bool]$vp0.Current.IsReadOnly
+      $canSetValue = -not $readOnly
     } catch {}
   }
   $interactive = ($pats -contains 'Invoke') -or $canSetValue -or ($pats -contains 'Toggle') -or ($pats -contains 'SelectionItem') -or ($pats -contains 'ExpandCollapse') -or ($ct -in @('Edit', 'Document', 'Button', 'CheckBox', 'RadioButton', 'ComboBox', 'MenuItem', 'TabItem', 'Hyperlink', 'Slider', 'Spinner', 'SplitButton'))
@@ -225,6 +255,8 @@ function Consider-Element($el) {
     enabled = [bool]$c.IsEnabled
     focused = [bool]$c.HasKeyboardFocus
     hwnd = [long]$script:lastHwnd
+    canSetValue = $canSetValue
+    readOnly = $readOnly
   }
   $prio = 4
   if ($ct -in @('Button', 'Edit', 'ComboBox', 'Document', 'CheckBox', 'RadioButton', 'Spinner', 'Slider', 'SplitButton', 'MenuItem', 'TabItem', 'Hyperlink', 'Tab')) {
@@ -254,20 +286,7 @@ function Walk-Uia($parent, [int]$depth) {
   }
 }
 
-function Observe-Window($hwndRaw, $titleRaw) {
-  $w = Resolve-Window $hwndRaw $titleRaw $true
-  if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
-  if ([bool]$w.Minimized) {
-    [NaviInput]::RestoreWindow([long]$w.Handle)
-    Start-Sleep -Milliseconds 150
-    $w = [NaviInput]::FindWindowById([long]$w.Handle)
-    if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
-  }
-  $script:lastHwnd = [long]$w.Handle
-  if ([long]$w.Owner -gt 0) { $script:lastOwnerHwnd = [long]$w.Owner } else { $script:lastOwnerHwnd = [long]0 }
-  $shot = Capture-WindowShot $w
-  $script:stored = New-Object System.Collections.ArrayList
-  $script:jsonElements = New-Object System.Collections.ArrayList
+function Reset-CandidateState($w) {
   $script:candidates = New-Object System.Collections.ArrayList
   $script:walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
   $script:visited = 0
@@ -279,107 +298,24 @@ function Observe-Window($hwndRaw, $titleRaw) {
   $script:winRectTop = [int]$w.Y
   $script:winRectRight = [int]$w.X + [int]$w.Width
   $script:winRectBottom = [int]$w.Y + [int]$w.Height
-  $uia = $null
-  try { $uia = Get-UiaWindowElement ([long]$w.Handle) } catch { $uia = $null }
-  if ($null -ne $uia) {
-    try { Walk-Uia $uia 0 } catch {}
-  }
-  $picked = @($script:candidates | Sort-Object priority, seq | Select-Object -First 80)
-  $picked = @($picked | Sort-Object seq)
-  $idx = 0
-  foreach ($cand in $picked) {
-    $idx = $idx + 1
-    $eid = 'e' + $idx
-    [void]$script:stored.Add(@{ el = $cand.el; id = $eid; type = $cand.type; name = $cand.name; hwnd = [long]$script:lastHwnd })
-    [void]$script:jsonElements.Add(@{
-      id = $eid
-      type = $cand.type
-      name = $cand.name
-      value = $cand.value
-      automationId = $cand.automationId
-      actions = $cand.actions
-      bounds = $cand.bounds
-      enabled = $cand.enabled
-      focused = $cand.focused
-    })
-  }
-  return @{
-    ok = $true
-    window = (Convert-WinInfo $w)
-    screenshot = @{
-      path = $shot.path
-      width = [int]$shot.width
-      height = [int]$shot.height
-      screenX = [int]$shot.screenX
-      screenY = [int]$shot.screenY
-      windowX = [int]$w.X
-      windowY = [int]$w.Y
-      windowWidth = [int]$w.Width
-      windowHeight = [int]$w.Height
-      method = [string]$shot.method
-    }
-    elements = @($script:jsonElements)
-  }
 }
 
-function Get-StoredElement($eid) {
-  if ($null -eq $eid -or [string]$eid -eq '') { return @{ error = 'empty_element_id' } }
-  $s = ([string]$eid).Trim().ToLowerInvariant()
-  if ($s -notmatch '^e(\d+)$') { return @{ error = 'bad_element_id' } }
-  $n = [int]$Matches[1] - 1
-  if ($n -lt 0 -or $n -ge $script:stored.Count) { return @{ error = 'stale_element_id' } }
-  return @{ item = $script:stored[$n] }
+function Test-RectChanged($a, $b) {
+  if ($null -eq $a -or $null -eq $b) { return $true }
+  return ([Math]::Abs([int]$a.X - [int]$b.X) -gt 2 -or [Math]::Abs([int]$a.Y - [int]$b.Y) -gt 2 -or [Math]::Abs([int]$a.Width - [int]$b.Width) -gt 2 -or [Math]::Abs([int]$a.Height - [int]$b.Height) -gt 2)
 }
 
-function Focus-TargetWindow([long]$hwnd) {
-  $h = $hwnd
-  if ($h -eq 0) { $h = $script:lastHwnd }
-  if ($h -eq 0) { return $false }
-  $w = [NaviInput]::FindWindowById($h)
-  if ($null -eq $w) {
-    if ($script:lastOwnerHwnd -gt 0) {
-      $w = [NaviInput]::FindWindowById($script:lastOwnerHwnd)
-      if ($null -ne $w) {
-        $script:lastHwnd = [long]$w.Handle
-        $script:lastOwnerHwnd = [long]0
-        $h = [long]$w.Handle
-      }
-    }
-  }
-  if ($null -eq $w) { return $false }
-  if ([NaviInput]::ForegroundHandle() -eq $h) { return $true }
-  [NaviInput]::FocusWindow([IntPtr]$h)
-  Start-Sleep -Milliseconds 35
-  return $true
-}
-
-function Get-ElementCenter($item) {
+function Get-BitmapOpaqueBounds($bmp, [int]$width, [int]$height) {
+  $rect = New-Object System.Drawing.Rectangle(0, 0, $width, $height)
+  $data = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   try {
-    $b = $item.el.Current.BoundingRectangle
-    if ($b.IsEmpty -or $b.Width -le 0 -or $b.Height -le 0) { return $null }
-    return @{ x = [int]($b.X + $b.Width / 2); y = [int]($b.Y + $b.Height / 2) }
-  } catch { return $null }
-}
-
-function Take-FullScreenshot {
-  $vx = [NaviInput]::VX
-  $vy = [NaviInput]::VY
-  $vw = [NaviInput]::VW
-  $vh = [NaviInput]::VH
-  if ($vw -le 0 -or $vh -le 0) { throw 'bad_screen_metrics' }
-  $bmp = New-Object System.Drawing.Bitmap($vw, $vh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  try {
-    $g.CopyFromScreen($vx, $vy, 0, 0, (New-Object System.Drawing.Size($vw, $vh)), [System.Drawing.CopyPixelOperation]::SourceCopy)
+    $len = $data.Stride * $height
+    $bytes = New-Object byte[] $len
+    [System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $len)
+    return [NaviInput]::OpaqueBounds($bytes, [int]$data.Stride, $width, $height)
   } finally {
-    $g.Dispose()
+    $bmp.UnlockBits($data)
   }
-  $tag = [Guid]::NewGuid().ToString('N')
-  $tmp = Join-Path $ResultDir ("screen-tmp-{0}.png" -f $tag)
-  $out = Join-Path $ResultDir ("screen-{0}.png" -f $tag)
-  try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
-  Move-Item -LiteralPath $tmp -Destination $out -Force
-  return @{ path = $out; width = $vw; height = $vh; screenX = $vx; screenY = $vy; screens = [NaviInput]::GetSystemMetrics(80); method = 'fullscreen' }
 }
 
 function Capture-WindowShot($w) {
@@ -390,6 +326,7 @@ function Capture-WindowShot($w) {
   $out = Join-Path $ResultDir ("screen-{0}.png" -f $tag)
   $tmp = Join-Path $ResultDir ("screen-tmp-{0}.png" -f $tag)
   $usedPrint = $false
+  $bmp = $null
   try {
     $bmp = New-Object System.Drawing.Bitmap($ww, $wh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -401,21 +338,17 @@ function Capture-WindowShot($w) {
       $g.Dispose()
     }
     if ($usedPrint) {
-      try {
-        # DPI 不敏感的旧式窗口经 PrintWindow 只会按逻辑尺寸绘制在左上角，其余区域透明；
-        # 这里检测实际绘制区域并放大到物理窗口尺寸，保证截图坐标与点击坐标使用同一比例。
-        $paintW = $ww
-        $paintH = $wh
-        $scanY = [int]($wh / 2)
-        for ($px = $ww - 1; $px -ge 0; $px--) {
-          if ($bmp.GetPixel($px, $scanY).A -gt 0) { $paintW = $px + 1; break }
-        }
-        $scanX = [int]($paintW / 2)
-        if ($scanX -ge $ww) { $scanX = $ww - 1 }
-        for ($py = $wh - 1; $py -ge 0; $py--) {
-          if ($bmp.GetPixel($scanX, $py).A -gt 0) { $paintH = $py + 1; break }
-        }
-        if ($paintW -gt 0 -and $paintH -gt 0 -and ($paintW -lt ($ww - 2) -or $paintH -lt ($wh - 2)) -and $paintW -ge [int]($ww * 0.5) -and $paintH -ge [int]($wh * 0.5)) {
+      $bbox = Get-BitmapOpaqueBounds $bmp $ww $wh
+      if ($bbox[0] -lt 0) {
+        # PrintWindow produced an entirely transparent bitmap: fall back to CopyFromScreen.
+        $usedPrint = $false
+      } else {
+        $paintW = [int]$bbox[2] + 1
+        $paintH = [int]$bbox[3] + 1
+        $minW = [Math]::Max(4, [int]($ww * 0.05))
+        $minH = [Math]::Max(4, [int]($wh * 0.05))
+        $topLeft = ([int]$bbox[0] -le 2 -and [int]$bbox[1] -le 2)
+        if ($topLeft -and $paintW -ge $minW -and $paintH -ge $minH -and ($paintW -lt ($ww - 2) -or $paintH -lt ($wh - 2))) {
           $scaled = New-Object System.Drawing.Bitmap($ww, $wh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
           $sg = [System.Drawing.Graphics]::FromImage($scaled)
           try {
@@ -428,13 +361,13 @@ function Capture-WindowShot($w) {
           $bmp.Dispose()
           $bmp = $scaled
         }
-      } catch { }
-      try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
-      Move-Item -LiteralPath $tmp -Destination $out -Force
-      return @{ path = $out; width = $ww; height = $wh; screenX = [int]$w.X; screenY = [int]$w.Y; method = 'printwindow' }
+        try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose(); $bmp = $null }
+        Move-Item -LiteralPath $tmp -Destination $out -Force
+        return @{ path = $out; width = $ww; height = $wh; screenX = [int]$w.X; screenY = [int]$w.Y; method = 'printwindow' }
+      }
     }
-    $bmp.Dispose()
   } catch { $usedPrint = $false }
+  if ($null -ne $bmp) { try { $bmp.Dispose() } catch {}; $bmp = $null }
   $vx = [NaviInput]::VX
   $vy = [NaviInput]::VY
   $vr = $vx + [NaviInput]::VW
@@ -456,6 +389,191 @@ function Capture-WindowShot($w) {
   try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
   Move-Item -LiteralPath $tmp -Destination $out -Force
   return @{ path = $out; width = $cw; height = $ch; screenX = $x1; screenY = $y1; method = 'copyfromscreen' }
+}
+
+function Observe-Window($hwndRaw, $titleRaw) {
+  $w = Resolve-Window $hwndRaw $titleRaw $true
+  if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
+  if ([bool]$w.Minimized) {
+    [NaviInput]::RestoreWindow([long]$w.Handle)
+    Start-Sleep -Milliseconds 150
+    $w = [NaviInput]::FindWindowById([long]$w.Handle)
+    if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
+  }
+  $script:lastHwnd = [long]$w.Handle
+  if ([long]$w.Owner -gt 0) { $script:lastOwnerHwnd = [long]$w.Owner } else { $script:lastOwnerHwnd = [long]0 }
+  Clear-ObservedElements
+  $script:obsHwnd = [long]$w.Handle
+  Reset-CandidateState $w
+  $uia = $null
+  try { $uia = Get-UiaWindowElement ([long]$w.Handle) } catch { $uia = $null }
+  if ($null -ne $uia) {
+    try { Walk-Uia $uia 0 } catch {}
+  }
+  $wAfterUia = [NaviInput]::FindWindowById([long]$w.Handle)
+  if ($null -eq $wAfterUia) { return @{ ok = $false; error = 'window_not_found' } }
+  if (Test-RectChanged $w $wAfterUia) {
+    # Window moved/resized while walking UIA: rebuild the element snapshot against fresh bounds.
+    $script:candidates = New-Object System.Collections.ArrayList
+    Reset-CandidateState $wAfterUia
+    $uia = $null
+    try { $uia = Get-UiaWindowElement ([long]$wAfterUia.Handle) } catch { $uia = $null }
+    if ($null -ne $uia) {
+      try { Walk-Uia $uia 0 } catch {}
+    }
+  }
+  $wFinal = [NaviInput]::FindWindowById([long]$w.Handle)
+  if ($null -eq $wFinal) { return @{ ok = $false; error = 'window_not_found' } }
+  $shot = Capture-WindowShot $wFinal
+  $wAfterShot = [NaviInput]::FindWindowById([long]$wFinal.Handle)
+  if ($null -ne $wAfterShot -and (Test-RectChanged $wFinal $wAfterShot)) {
+    $wFinal = $wAfterShot
+    $shot = Capture-WindowShot $wFinal
+  }
+  $picked = @($script:candidates | Sort-Object priority, seq | Select-Object -First 80)
+  $picked = @($picked | Sort-Object seq)
+  foreach ($cand in $picked) {
+    $script:eidSeq = $script:eidSeq + 1
+    $eid = 'e' + $script:eidSeq
+    $item = @{ el = $cand.el; id = $eid; type = $cand.type; name = $cand.name; hwnd = [long]$wFinal.Handle; enabled = [bool]$cand.enabled; patterns = $cand.patterns; canSetValue = [bool]$cand.canSetValue; readOnly = [bool]$cand.readOnly }
+    $script:stored[$eid] = $item
+    [void]$script:jsonElements.Add(@{
+      id = $eid
+      type = $cand.type
+      name = $cand.name
+      value = $cand.value
+      automationId = $cand.automationId
+      actions = $cand.actions
+      bounds = $cand.bounds
+      enabled = $cand.enabled
+      focused = $cand.focused
+    })
+  }
+  return @{
+    ok = $true
+    window = (Convert-WinInfo $wFinal)
+    screenshot = @{
+      path = $shot.path
+      width = [int]$shot.width
+      height = [int]$shot.height
+      screenX = [int]$shot.screenX
+      screenY = [int]$shot.screenY
+      windowX = [int]$wFinal.X
+      windowY = [int]$wFinal.Y
+      windowWidth = [int]$wFinal.Width
+      windowHeight = [int]$wFinal.Height
+      method = [string]$shot.method
+    }
+    elements = @($script:jsonElements)
+  }
+}
+
+function Get-StoredElement($eid) {
+  if ($null -eq $eid -or [string]$eid -eq '') { return @{ error = 'empty_element_id' } }
+  $s = ([string]$eid).Trim().ToLowerInvariant()
+  if ($s -notmatch '^e\d+$') { return @{ error = 'bad_element_id' } }
+  if (-not $script:stored.ContainsKey($s)) { return @{ error = 'stale_element_id' } }
+  return @{ item = $script:stored[$s] }
+}
+
+function Test-ForegroundForTarget([long]$hwnd) {
+  if ($hwnd -le 0) { return $false }
+  $fg = [NaviInput]::ForegroundHandle()
+  if ($fg -eq $hwnd) { return $true }
+  if ($fg -le 0) { return $false }
+  $fgWin = [NaviInput]::FindWindowById($fg)
+  $tWin = [NaviInput]::FindWindowById($hwnd)
+  if ($null -eq $fgWin -or $null -eq $tWin) { return $false }
+  if ([long]$fgWin.Owner -eq $hwnd) { return $true }
+  if ([long]$tWin.Owner -eq $fg) { return $true }
+  return $false
+}
+
+function Focus-TargetWindow([long]$hwnd) {
+  $h = $hwnd
+  if ($h -eq 0) { $h = $script:lastHwnd }
+  if ($h -eq 0) { return $false }
+  $w = [NaviInput]::FindWindowById($h)
+  if ($null -eq $w) {
+    if ($script:lastOwnerHwnd -gt 0) {
+      $w = [NaviInput]::FindWindowById($script:lastOwnerHwnd)
+      if ($null -ne $w) {
+        $script:lastHwnd = [long]$w.Handle
+        $script:lastOwnerHwnd = [long]0
+        $h = [long]$w.Handle
+      }
+    }
+  }
+  if ($null -eq $w) { return $false }
+  if (Test-ForegroundForTarget $h) { return $true }
+  for ($i = 0; $i -lt 3; $i++) {
+    try { [void][NaviInput]::FocusWindow([IntPtr]$h) } catch {}
+    Start-Sleep -Milliseconds 70
+    if (Test-ForegroundForTarget $h) { return $true }
+  }
+  return (Test-ForegroundForTarget $h)
+}
+
+function Get-ElementCenter($item) {
+  try {
+    $el = $item.el
+    $c = $el.Current
+    if ([bool]$c.IsOffscreen) { return $null }
+    if (-not [bool]$c.IsEnabled) { return $null }
+    $b = $c.BoundingRectangle
+    if ($b.IsEmpty -or $b.Width -le 0 -or $b.Height -le 0) { return $null }
+    try {
+      $p = $el.GetClickablePoint()
+      if ($null -ne $p -and -not [double]::IsNaN($p.X) -and -not [double]::IsNaN($p.Y) -and -not [double]::IsInfinity($p.X) -and -not [double]::IsInfinity($p.Y)) {
+        if ($p.X -ge ($b.X - 4) -and $p.X -le ($b.X + $b.Width + 4) -and $p.Y -ge ($b.Y - 4) -and $p.Y -le ($b.Y + $b.Height + 4)) {
+          return @{ x = [int][Math]::Round($p.X); y = [int][Math]::Round($p.Y) }
+        }
+      }
+    } catch {}
+    return @{ x = [int]($b.X + $b.Width / 2); y = [int]($b.Y + $b.Height / 2) }
+  } catch { return $null }
+}
+
+function Test-PointBelongsToTarget([int]$x, [int]$y, [long]$hwnd) {
+  if ($hwnd -le 0) { return $true }
+  try {
+    $root = [NaviInput]::WindowRootAtPoint($x, $y)
+    if ($root -le 0) { return $true }
+    if ($root -eq $hwnd) { return $true }
+    $rootWin = [NaviInput]::FindWindowById($root)
+    if ($null -eq $rootWin) { return $true }
+    if ([string]$rootWin.ProcessName -eq 'Navi') { return $true }
+    if ([long]$rootWin.Owner -eq $hwnd) { return $true }
+    $tpid = [NaviInput]::WindowPid($hwnd)
+    if ($tpid -gt 0 -and [int]$rootWin.Pid -eq $tpid) { return $true }
+    return $false
+  } catch { return $true }
+}
+
+function Test-ElevationBlocked([long]$hwnd) {
+  if ($hwnd -le 0) { return $false }
+  try { return [bool][NaviInput]::NeedsElevation($hwnd) } catch { return $false }
+}
+
+function Take-FullScreenshot {
+  $vx = [NaviInput]::VX
+  $vy = [NaviInput]::VY
+  $vw = [NaviInput]::VW
+  $vh = [NaviInput]::VH
+  if ($vw -le 0 -or $vh -le 0) { throw 'bad_screen_metrics' }
+  $bmp = New-Object System.Drawing.Bitmap($vw, $vh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try {
+    $g.CopyFromScreen($vx, $vy, 0, 0, (New-Object System.Drawing.Size($vw, $vh)), [System.Drawing.CopyPixelOperation]::SourceCopy)
+  } finally {
+    $g.Dispose()
+  }
+  $tag = [Guid]::NewGuid().ToString('N')
+  $tmp = Join-Path $ResultDir ("screen-tmp-{0}.png" -f $tag)
+  $out = Join-Path $ResultDir ("screen-{0}.png" -f $tag)
+  try { $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+  Move-Item -LiteralPath $tmp -Destination $out -Force
+  return @{ path = $out; width = $vw; height = $vh; screenX = $vx; screenY = $vy; screens = [NaviInput]::GetSystemMetrics(80); method = 'fullscreen' }
 }
 
 function Write-Resp($obj) {
@@ -488,6 +606,7 @@ while ($running) {
       'windows' {
         $list = @()
         foreach ($w in [NaviInput]::ListWindows($false)) {
+          if ([bool]$w.Minimized) { continue }
           $list += Convert-WinInfo $w
         }
         $resp = @{ ok = $true; windows = @($list) }
@@ -499,19 +618,24 @@ while ($running) {
       }
       'screenshot' {
         $shot = Take-FullScreenshot
-        $script:stored = New-Object System.Collections.ArrayList
-        $script:jsonElements = New-Object System.Collections.ArrayList
+        Clear-ObservedElements
         $fgObj = @{ title = ''; processName = ''; x = 0; y = 0; width = 0; height = 0 }
         try {
           $fg = [NaviInput]::ForegroundWindowInfo()
           if ($null -eq $fg) {
-            # ForegroundWindowInfo excludes Navi; if Navi was foreground, pick the foreground non-Navi window.
-            foreach ($w in [NaviInput]::ListWindows($true)) {
-              if ([bool]$w.Foreground -and [string]$w.ProcessName -ne 'Navi') { $fg = $w; break }
+            $all = [NaviInput]::ListWindows($false)
+            foreach ($w in $all) {
+              if (-not [bool]$w.Minimized) { $fg = $w; break }
+            }
+            if ($null -eq $fg) {
+              foreach ($w in [NaviInput]::ListWindows($true)) {
+                if ([bool]$w.Foreground -and [string]$w.ProcessName -ne 'Navi' -and -not [bool]$w.Minimized) { $fg = $w; break }
+              }
             }
           }
-          if ($null -eq $fg) { $fg = Resolve-Window $null $null $false }
           if ($null -ne $fg) {
+            $script:lastHwnd = [long]$fg.Handle
+            if ([long]$fg.Owner -gt 0) { $script:lastOwnerHwnd = [long]$fg.Owner } else { $script:lastOwnerHwnd = [long]0 }
             $fgObj = @{
               title = [string]$fg.Title
               processName = [string]$fg.ProcessName
@@ -530,6 +654,7 @@ while ($running) {
         else {
           $w = [NaviInput]::LaunchAndWait($target, 5500)
           if ($null -eq $w) { $w = [NaviInput]::ForegroundWindowInfo() }
+          Clear-ObservedElements
           if ($null -ne $w) {
             [NaviInput]::RestoreWindow([long]$w.Handle)
             $script:lastHwnd = [long]$w.Handle
@@ -549,12 +674,17 @@ while ($running) {
           if ([bool]$w.Minimized) {
             [NaviInput]::RestoreWindow([long]$w.Handle)
             Start-Sleep -Milliseconds 200
+            $w2 = [NaviInput]::FindWindowById([long]$w.Handle)
+            if ($null -ne $w2) { $w = $w2 }
           }
-          [NaviInput]::FocusWindow([IntPtr][long]$w.Handle)
-          Start-Sleep -Milliseconds 80
-          $script:lastHwnd = [long]$w.Handle
-          if ([long]$w.Owner -gt 0) { $script:lastOwnerHwnd = [long]$w.Owner } else { $script:lastOwnerHwnd = [long]0 }
-          $resp = @{ ok = $true; window = (Convert-WinInfo $w) }
+          Clear-ObservedElements
+          $okFocus = Focus-TargetWindow ([long]$w.Handle)
+          if (-not $okFocus) { $resp = @{ ok = $false; error = 'focus_failed' } }
+          else {
+            $script:lastHwnd = [long]$w.Handle
+            if ([long]$w.Owner -gt 0) { $script:lastOwnerHwnd = [long]$w.Owner } else { $script:lastOwnerHwnd = [long]0 }
+            $resp = @{ ok = $true; window = (Convert-WinInfo $w) }
+          }
         }
       }
       'invoke' {
@@ -564,45 +694,56 @@ while ($running) {
         else {
           $item = $found.item
           $el = $item.el
-          $done = ''
-          try {
-            $p = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-            $p.Invoke()
-            $done = 'invoke'
-          } catch {}
-          if (-not $done) {
+          if (-not $item.enabled) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+          else {
+            $done = ''
             try {
-              $p = $el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-              $p.Toggle()
-              $done = 'toggle'
+              $p = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $p.Invoke()
+              $done = 'invoke'
             } catch {}
-          }
-          if (-not $done) {
-            try {
-              $p = $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-              $p.Select()
-              $done = 'select'
-            } catch {}
-          }
-          if (-not $done) {
-            try {
-              $p = $el.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-              $p.Expand()
-              $done = 'expand'
-            } catch {}
-          }
-          if (-not $done) {
-            $center = Get-ElementCenter $item
-            if ($null -ne $center) {
-              [void](Focus-TargetWindow ([long]$item.hwnd))
-              $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
-              if ($err) { $resp = @{ ok = $false; error = $err } }
-              else { $done = 'click'; $resp = @{ ok = $true; action = $done; target = @{ type = $item.type; name = $item.name } } }
-            } else {
-              $resp = @{ ok = $false; error = 'element_unavailable' }
+            if (-not $done) {
+              try {
+                $p = $el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                $p.Toggle()
+                $done = 'toggle'
+              } catch {}
             }
-          } else {
-            $resp = @{ ok = $true; action = $done; target = @{ type = $item.type; name = $item.name } }
+            if (-not $done) {
+              try {
+                $p = $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                $p.Select()
+                $done = 'select'
+              } catch {}
+            }
+            if (-not $done) {
+              try {
+                $p = $el.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                $p.Expand()
+                $done = 'expand'
+              } catch {}
+            }
+            if (-not $done) {
+              $center = Get-ElementCenter $item
+              if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+              else {
+                $targetHwnd = [long]$item.hwnd
+                if (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' } }
+                elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' } }
+                else {
+                  $center = Get-ElementCenter $item
+                  if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+                  elseif (-not (Test-PointBelongsToTarget $center.x $center.y $targetHwnd)) { $resp = @{ ok = $false; error = 'point_obstructed' } }
+                  else {
+                    $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
+                    if ($err) { $resp = @{ ok = $false; error = $err } }
+                    else { $done = 'click'; $resp = @{ ok = $true; action = $done; target = @{ type = $item.type; name = $item.name } } }
+                  }
+                }
+              }
+            } else {
+              $resp = @{ ok = $true; action = $done; target = @{ type = $item.type; name = $item.name } }
+            }
           }
         }
       }
@@ -614,45 +755,73 @@ while ($running) {
         else {
           $item = $found.item
           $el = $item.el
+          if (-not $item.enabled) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+          elseif ($item.readOnly) { $resp = @{ ok = $false; error = 'element_readonly' } }
+          else {
           $okSet = $false
+          $want = Normalize-TextForCompare $value
           try {
             $vp = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
             $vp.SetValue($value)
             Start-Sleep -Milliseconds 90
             $read = [string]$vp.Current.Value
-            if ($read -eq $value) {
+            if ((Normalize-TextForCompare $read) -eq $want) {
               $resp = @{ ok = $true; verified = $true; value = $read; action = 'set_value' }
               $okSet = $true
             }
           } catch {}
           if (-not $okSet) {
-            $center = Get-ElementCenter $item
-            if ($null -ne $center) {
-              [void](Focus-TargetWindow ([long]$item.hwnd))
+            $targetHwnd = [long]$item.hwnd
+            if (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' } }
+            elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' } }
+            else {
               try { $el.SetFocus() } catch {}
-              Start-Sleep -Milliseconds 60
-              $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
-              if (-not $err) {
-                Start-Sleep -Milliseconds 80
-                $err2 = [NaviInput]::PressCombo('Ctrl+A')
-                if (-not $err2) {
-                  Start-Sleep -Milliseconds 40
-                  $err3 = [NaviInput]::TypeText($value)
-                  if (-not $err3) {
-                    Start-Sleep -Milliseconds 90
-                    $read = ''
-                    try {
-                      $vp2 = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-                      $read = [string]$vp2.Current.Value
-                    } catch {}
-                    if (-not $read) { $read = [string](Get-ElementValue $el $item.type @('Text') $false) }
-                    $resp = @{ ok = $true; verified = ($read -eq $value); value = $read; action = 'type' }
-                  } else { $resp = @{ ok = $false; error = $err3 } }
-                } else { $resp = @{ ok = $false; error = $err2 } }
-              } else { $resp = @{ ok = $false; error = $err } }
-            } else {
-              $resp = @{ ok = $false; error = 'element_unavailable' }
+              Start-Sleep -Milliseconds 70
+              $center = Get-ElementCenter $item
+              if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+              elseif (-not (Test-PointBelongsToTarget $center.x $center.y $targetHwnd)) { $resp = @{ ok = $false; error = 'point_obstructed' } }
+              else {
+                $clicked = $false
+                $focused = $false
+                try { $focused = [bool]$el.Current.HasKeyboardFocus } catch {}
+                if ($focused) { $clicked = $true } else {
+                  $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
+                  if ($err) { $resp = @{ ok = $false; error = $err }; $clicked = $false; $focused = $false }
+                  else {
+                    $clicked = $true
+                    Start-Sleep -Milliseconds 120
+                    try { $focused = [bool]$el.Current.HasKeyboardFocus } catch { $focused = $false }
+                  }
+                }
+                if ($clicked -and -not $resp.ContainsKey('error')) {
+                  if (-not $focused) { $resp = @{ ok = $false; error = 'focus_failed' } }
+                  else {
+                    $err2 = [NaviInput]::PressCombo('Ctrl+A')
+                    if ($err2) { $resp = @{ ok = $false; error = $err2 } }
+                    else {
+                      Start-Sleep -Milliseconds 40
+                      $err3 = [NaviInput]::TypeText($value)
+                      if ($err3) { $resp = @{ ok = $false; error = $err3 } }
+                      else {
+                        Start-Sleep -Milliseconds 110
+                        $read = ''
+                        try {
+                          $vp2 = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                          $read = [string]$vp2.Current.Value
+                        } catch {}
+                        if (-not $read) { $read = [string](Get-ElementValue $el $item.type $item.patterns $false) }
+                        if ((Normalize-TextForCompare $read) -eq $want) {
+                          $resp = @{ ok = $true; verified = $true; value = $read; action = 'type' }
+                        } else {
+                          $resp = @{ ok = $false; error = 'set_value_unverified'; verified = $false; value = $read; action = 'type' }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
+          }
           }
         }
       }
@@ -664,20 +833,40 @@ while ($running) {
           $found = Get-StoredElement $eid
           if ($found.error) { $resp = @{ ok = $false; error = $found.error } }
           else {
-            $center = Get-ElementCenter $found.item
-            if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+            $item = $found.item
+            if (-not $item.enabled) { $resp = @{ ok = $false; error = 'element_unavailable' } }
             else {
-              [void](Focus-TargetWindow ([long]$found.item.hwnd))
-              $err = [NaviInput]::Click($center.x, $center.y, $button, $clicks)
-              if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+              $targetHwnd = [long]$item.hwnd
+              if (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' } }
+              elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' } }
+              else {
+                $center = Get-ElementCenter $item
+                if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+                elseif (-not (Test-PointBelongsToTarget $center.x $center.y $targetHwnd)) { $resp = @{ ok = $false; error = 'point_obstructed' } }
+                else {
+                  $err = [NaviInput]::Click($center.x, $center.y, $button, $clicks)
+                  if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+                }
+              }
             }
           }
         } else {
           $x = [int](Get-Arg $req 'x' 0)
           $y = [int](Get-Arg $req 'y' 0)
-          [void](Focus-TargetWindow ([long]$script:lastHwnd))
-          $err = [NaviInput]::Click($x, $y, $button, $clicks)
-          if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+          $root = [long][NaviInput]::WindowRootAtPoint($x, $y)
+          if (Test-ElevationBlocked $root) { $resp = @{ ok = $false; error = 'elevation_required' } }
+          else {
+            $rootWin = $null
+            if ($root -gt 0) { $rootWin = [NaviInput]::FindWindowById($root) }
+            $skipFocus = ($null -eq $rootWin) -or ([string]$rootWin.ProcessName -eq 'Navi')
+            if (-not $skipFocus) {
+              if (-not (Focus-TargetWindow $root)) { $resp = @{ ok = $false; error = 'focus_failed' }; $skipFocus = $true }
+            }
+            if (-not $resp.ContainsKey('error')) {
+              $err = [NaviInput]::Click($x, $y, $button, $clicks)
+              if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+            }
+          }
         }
       }
       'move' {
@@ -703,9 +892,20 @@ while ($running) {
         $x2 = [int](Get-Arg $req 'toX' 0)
         $y2 = [int](Get-Arg $req 'toY' 0)
         $dur = [int](Get-Arg $req 'durationMs' 360)
-        [void](Focus-TargetWindow ([long]$script:lastHwnd))
-        $err = [NaviInput]::Drag($x1, $y1, $x2, $y2, $dur)
-        if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+        $root = [long][NaviInput]::WindowRootAtPoint($x1, $y1)
+        if (Test-ElevationBlocked $root) { $resp = @{ ok = $false; error = 'elevation_required' } }
+        else {
+          $rootWin = $null
+          if ($root -gt 0) { $rootWin = [NaviInput]::FindWindowById($root) }
+          $skipFocus = ($null -eq $rootWin) -or ([string]$rootWin.ProcessName -eq 'Navi')
+          if (-not $skipFocus) {
+            if (-not (Focus-TargetWindow $root)) { $resp = @{ ok = $false; error = 'focus_failed' }; $skipFocus = $true }
+          }
+          if (-not $resp.ContainsKey('error')) {
+            $err = [NaviInput]::Drag($x1, $y1, $x2, $y2, $dur)
+            if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+          }
+        }
       }
       'scroll' {
         $eid = [string](Get-Arg $req 'elementId' '')
@@ -714,20 +914,40 @@ while ($running) {
           $found = Get-StoredElement $eid
           if ($found.error) { $resp = @{ ok = $false; error = $found.error } }
           else {
-            $center = Get-ElementCenter $found.item
-            if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+            $item = $found.item
+            if (-not $item.enabled) { $resp = @{ ok = $false; error = 'element_unavailable' } }
             else {
-              [void](Focus-TargetWindow ([long]$found.item.hwnd))
-              $err = [NaviInput]::Scroll($center.x, $center.y, $delta)
-              if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+              $targetHwnd = [long]$item.hwnd
+              if (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' } }
+              elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' } }
+              else {
+                $center = Get-ElementCenter $item
+                if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' } }
+                elseif (-not (Test-PointBelongsToTarget $center.x $center.y $targetHwnd)) { $resp = @{ ok = $false; error = 'point_obstructed' } }
+                else {
+                  $err = [NaviInput]::Scroll($center.x, $center.y, $delta)
+                  if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+                }
+              }
             }
           }
         } else {
           $x = [int](Get-Arg $req 'x' 0)
           $y = [int](Get-Arg $req 'y' 0)
-          [void](Focus-TargetWindow ([long]$script:lastHwnd))
-          $err = [NaviInput]::Scroll($x, $y, $delta)
-          if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+          $root = [long][NaviInput]::WindowRootAtPoint($x, $y)
+          if (Test-ElevationBlocked $root) { $resp = @{ ok = $false; error = 'elevation_required' } }
+          else {
+            $rootWin = $null
+            if ($root -gt 0) { $rootWin = [NaviInput]::FindWindowById($root) }
+            $skipFocus = ($null -eq $rootWin) -or ([string]$rootWin.ProcessName -eq 'Navi')
+            if (-not $skipFocus) {
+              if (-not (Focus-TargetWindow $root)) { $resp = @{ ok = $false; error = 'focus_failed' }; $skipFocus = $true }
+            }
+            if (-not $resp.ContainsKey('error')) {
+              $err = [NaviInput]::Scroll($x, $y, $delta)
+              if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+            }
+          }
         }
       }
       'type' {
@@ -739,24 +959,56 @@ while ($running) {
           if ($found.error) { $resp = @{ ok = $false; error = $found.error }; $text = $null }
           else {
             $item = $found.item
-            $targetHwnd = [long]$item.hwnd
-            [void](Focus-TargetWindow $targetHwnd)
-            $focused = $false
-            try {
-              $item.el.SetFocus()
-              Start-Sleep -Milliseconds 70
-              $focused = [bool]$item.el.Current.HasKeyboardFocus
-            } catch {}
-            if (-not $focused) {
-              $center = Get-ElementCenter $item
-              if ($null -ne $center) {
-                [void][NaviInput]::Click($center.x, $center.y, 'left', 1)
-                Start-Sleep -Milliseconds 90
+            if (-not $item.enabled) { $resp = @{ ok = $false; error = 'element_unavailable' }; $text = $null }
+            else {
+              $targetHwnd = [long]$item.hwnd
+              if (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' }; $text = $null }
+              elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' }; $text = $null }
+              else {
+                $focused = $false
+                try {
+                  $item.el.SetFocus()
+                  Start-Sleep -Milliseconds 70
+                  $focused = [bool]$item.el.Current.HasKeyboardFocus
+                } catch {}
+                if (-not $focused) {
+                  $center = Get-ElementCenter $item
+                  if ($null -eq $center) { $resp = @{ ok = $false; error = 'element_unavailable' }; $text = $null }
+                  elseif (-not (Test-PointBelongsToTarget $center.x $center.y $targetHwnd)) { $resp = @{ ok = $false; error = 'point_obstructed' }; $text = $null }
+                  else {
+                    $err = [NaviInput]::Click($center.x, $center.y, 'left', 1)
+                    if ($err) { $resp = @{ ok = $false; error = $err }; $text = $null }
+                    else {
+                      Start-Sleep -Milliseconds 120
+                      try { $focused = [bool]$item.el.Current.HasKeyboardFocus } catch { $focused = $false }
+                      if (-not $focused) { $resp = @{ ok = $false; error = 'focus_failed' }; $text = $null }
+                    }
+                  }
+                }
               }
             }
           }
         } else {
-          [void](Focus-TargetWindow $targetHwnd)
+          if ($targetHwnd -le 0) { $resp = @{ ok = $false; error = 'focus_failed' }; $text = $null }
+          elseif (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' }; $text = $null }
+          elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' }; $text = $null }
+          else {
+            $fg = [NaviInput]::ForegroundHandle()
+            $targetPid = [NaviInput]::WindowPid($targetHwnd)
+            $fgPid = [NaviInput]::WindowPid($fg)
+            $editable = $false
+            if ($fg -gt 0 -and $targetPid -gt 0 -and $fgPid -eq $targetPid) {
+              try {
+                $fe = [System.Windows.Automation.AutomationElement]::FocusedElement
+                if ($null -ne $fe) {
+                  $fct = ([string]$fe.Current.ControlType.ProgrammaticName) -replace '^ControlType\.', ''
+                  $fpid = [int]$fe.Current.ProcessId
+                  if (($fct -eq 'Edit' -or $fct -eq 'Document') -and $fpid -eq $targetPid) { $editable = $true }
+                }
+              } catch {}
+            }
+            if (-not $editable) { $resp = @{ ok = $false; error = 'focus_failed' }; $text = $null }
+          }
         }
         if ($null -ne $text) {
           $err = [NaviInput]::TypeText($text)
@@ -765,9 +1017,14 @@ while ($running) {
       }
       'key' {
         $keys = [string](Get-Arg $req 'keys' '')
-        [void](Focus-TargetWindow ([long]$script:lastHwnd))
-        $err = [NaviInput]::PressCombo($keys)
-        if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+        $targetHwnd = [long]$script:lastHwnd
+        if ($targetHwnd -le 0) { $resp = @{ ok = $false; error = 'focus_failed' } }
+        elseif (-not (Focus-TargetWindow $targetHwnd)) { $resp = @{ ok = $false; error = 'focus_failed' } }
+        elseif (Test-ElevationBlocked $targetHwnd) { $resp = @{ ok = $false; error = 'elevation_required' } }
+        else {
+          $err = [NaviInput]::PressCombo($keys)
+          if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
+        }
       }
       default {
         $resp = @{ ok = $false; error = 'unknown_command' }

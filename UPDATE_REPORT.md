@@ -2,6 +2,41 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.19
+
+版本号升至 **1.3.19**。本次修复桌面端鼠标操控专项审查中的 Windows / Linux 自动化问题，覆盖控件编号、窗口焦点、坐标体系、截图、输入注入、结果校验与打包重编。
+
+### 一、Windows 桌面自动化
+
+- `src/lib/automation-helper.ps1` 的 `element_id` 改为跨观察单调递增，每次 observe / focus / launch / screenshot 清空旧缓存，避免新列表复用旧编号；`src/main.js` 在调用控件前校验编号必须存在于最新窗口观察，launch / focus 成功后清空旧观察。
+- 显式 `window_id` / `title` 未命中时直接返回 `window_not_found`，不再回退到其他窗口；显式 `window_id` 命中后不再被 owned 对话框替换；owned 对话框只认真正模态的弹窗。
+- 坐标类动作执行前按坐标查找根窗口并激活目标；`NaviNative.FocusWindow` 改为返回最终前台校验结果，helper 多次重试并检查前台是否为目标或其 owned 对话框；全屏截图后记录非 Navi 最上方窗口作为当前目标。
+- UIA 元素过滤离屏控件，记录可用状态、支持模式与只读属性；点击中心优先使用 `GetClickablePoint`，回退前重新聚焦并重算中心；增加 `WindowFromPoint` 遮挡检查与 `point_obstructed` 错误。
+- 带 `element_id` 的文字输入先尝试 `SetFocus`，未获得键盘焦点时点击控件中心并复查，仍失败返回 `focus_failed`；无 `element_id` 时要求前台窗口与目标同进程且焦点控件为可编辑的 Edit / Document，否则不盲打。
+- `NaviNative.cs` 鼠标注入改用 `SendInput` 并校验返回事件数，平移 / 拖拽校验最终光标位置，拖拽抬键放入 finally；新增目标进程提权检测 `NeedsElevation`，命中时返回 `elevation_required`，注入被拦截返回 `input_blocked`。
+- `set_value` 在 ValuePattern 写入失败后回退到键盘输入并读回比较，不一致返回 `set_value_unverified`（`verified: false`）；只读控件返回 `element_readonly`；`src/main.js` 与 `desktop_batch` 将该结果按失败处理并中止后续动作。
+- 坐标点击自动语义化时只选择支持语义动作的控件，避免选中按钮内的 Text 子节点。
+- observe 改为先读取 UIA 再截图，期间窗口移动或缩放时重建元素快照并重截；截图回退到 CopyFromScreen 时在观察消息中标注可能包含遮挡窗口或 Navi 悬浮框。
+- DPI 初始化改为 Per-Monitor V2（失败回退系统 DPI），初始化失败返回 `dpi_init_failed`；`Capture-WindowShot` 改用 `LockBits` 读取像素并由 `NaviNative.OpaqueBounds` 计算非透明包围盒，移除 0.5 比例下限，覆盖 200% / 300% 缩放，全透明时回退 `CopyFromScreen`。
+- `src/lib/automation.js` 为新错误码补充中文说明。
+
+### 二、Linux 桌面自动化
+
+- `src/platform/linux/screen.js` 重写坐标与截图流程：通过 `xrandr --listmonitors` 或 DIP 排列推算每屏 `nativeBounds`，坐标统一使用 X11 原生物理像素；`nativeRectToDip` / `dipPointToNative` 按实际原生原点与混合缩放换算。
+- `captureWithDesktopCapturer` 按显示器原生尺寸合成虚拟桌面；`captureWithImport` 用 PNG 实际物理尺寸并在元数据中标记根窗口原点 `(0,0)`；观察裁剪元数据保持物理像素并支持展示图缩小后的映射。
+- 窗口枚举排除 Navi 自身进程与名为 Navi 的窗口，取活动窗口时跳过自身并按堆叠顺序回退到最上方非 Navi 窗口；导航浮层启用穿透时使主窗口失焦。
+- `src/platform/linux/automation.js` 观察前激活目标并记录绑定窗口，后续点击、滚动、拖拽、按键、输入前核对 / 恢复焦点；全屏坐标动作按指针下窗口激活；`type` 收到 `element_id` 时明确提示改用坐标点击后输入。
+- Linux 执行器拒绝不存在的语义操作并返回可执行提示，文本输入保留剪贴板粘贴回退并恢复原剪贴板。
+
+### 三、构建与测试
+
+- `scripts/pack.js` 打包前使用 `csc.exe` 从 `src/lib/NaviNative.cs` 重新编译 `src/lib/NaviNative.dll`，避免发布包携带旧原生组件。
+- 新增 `tests/desktop-helper.test.js`：验证 `OpaqueBounds` 的 200% / 300% 包围盒与全透明处理，以及真实 helper 的显式窗口未找到、元素编号代次失效、focus 清缓存、`set_value` 读回确认、密码框不返回假成功、键盘输入焦点校验。
+- `tests/platform-linux.test.js` 增加混合缩放、负原点、`xrandr` 解析、import 2x 元数据、裁剪回算与自身窗口过滤测试；`tests/desktop-hardening.test.js` 增加新错误码映射测试；`tests/e2e.js` 增加 `verified=false` 中止 batch 的场景。
+- `npm test` 全部通过；`E2E_ONLY=automation node tests/e2e.js` 55 项通过；已生成 `release/windows/Navi-1.3.19-win32-x64.zip` 并覆盖安装本机 Navi。
+
+---
+
 ## 1.3.18
 
 版本号升至 **1.3.18**。本次修复非 100% 系统缩放下窗口截图只绘制左上角、导致窗口截图坐标映射到屏幕后整体偏移的问题，Windows 与 Linux 共用主循环逻辑同步生效。

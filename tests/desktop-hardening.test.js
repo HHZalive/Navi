@@ -8,7 +8,7 @@ const path = require('path');
 
 const { streamChat } = require('../src/lib/openai');
 const { MAX_FILE_BYTES, buildAttachmentPayload } = require('../src/lib/attachments');
-const { toolDefinitions, isDesktopTool, normalizeDesktopBatchActions } = require('../src/lib/automation');
+const { toolDefinitions, isDesktopTool, normalizeDesktopBatchActions, helperErrorText } = require('../src/lib/automation');
 
 function startServer(handler) {
   return new Promise((resolve) => {
@@ -134,7 +134,27 @@ async function run() {
     assert.strictEqual(normalizeDesktopBatchActions(Array(9).fill({ tool: 'desktop_key', args: { keys: 'Enter' } })).ok, false);
   }
 
-  console.log('桌面加固测试通过：6 组');
+  // 6b. 桌面自动化新错误码均有中文可操作映射，不把内部错误码裸露给模型。
+  {
+    const cases = [
+      ['focus_failed', /焦点/],
+      ['elevation_required', /管理员/],
+      ['input_blocked', /拦截/],
+      ['point_obstructed', /遮挡/],
+      ['set_value_unverified', /未读回确认/],
+      ['element_readonly', /只读/],
+      ['dpi_init_failed', /DPI/],
+      ['window_not_found', /window_id|窗口/],
+      ['stale_element_id', /过期/],
+      ['set_cursor_failed', /鼠标/],
+    ];
+    for (const [code, pattern] of cases) {
+      const text = helperErrorText(code);
+      assert(text !== code && pattern.test(text), `helperErrorText(${code}) 应返回中文说明：${text}`);
+    }
+  }
+
+  console.log('桌面加固测试通过：7 组');
 }
 
 run().catch((err) => {

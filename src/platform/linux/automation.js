@@ -9,11 +9,13 @@
  * 实现方式：
  *   - 窗口枚举 / 几何 / 焦点：xdotool + xprop（X11 标准工具）；
  *   - 截图：复用 src/platform/linux/screen.js（desktopCapturer 拼合整块虚拟桌面，失败回退 ImageMagick import）；
+ *   - 坐标：统一使用 X11 原生物理像素（与窗口列表 bounds、截图实际像素一一对应），不再做 DIP 二次换算；
+ *   - 观察/操作绑定：observe 会先激活目标窗口并记录目标 window id；之后坐标动作先核对/恢复目标前台；
  *   - 鼠标 / 键盘：xdotool；文字输入优先写入剪贴板后 Ctrl+V（支持中文、日文等非 ASCII，多行），
  *     无 xclip 时退回 xdotool type；剪贴板内容尝试恢复；
  *   - 语义控件（element_id / desktop_invoke / desktop_set_value）：当前 Linux 后端不提供 AT-SPI 语义树，
  *     observe 的 elements 为空数组，模型按既有提示改用窗口截图坐标 + 键盘完成操作；
- *     这两个工具会返回明确的可操作提示，而不是静默失败。
+ *     这些工具会返回明确的可操作提示，而不是静默失败。
  *   - 所有外部命令都以参数数组直接 execFile，不经过 shell，不拼接模型给的字符串。
  */
 
@@ -89,6 +91,13 @@ function parsePointerLocation(stdout) {
   return { x: Number(xm[1]), y: Number(ym[1]) };
 }
 
+function parsePointerWindow(stdout) {
+  const m = /^WINDOW=(\d+)$/m.exec(String(stdout || ''));
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 async function getPointerPosition() {
   const res = await screen.runCmd('xdotool', ['getmouselocation', '--shell'], { timeoutMs: 1200 });
   if (!res.ok) return null;
@@ -122,6 +131,9 @@ function smoothMoveArgs(from, to, { durationMs = 0, easing = 'out' } = {}) {
     lastX = nx;
     lastY = ny;
   }
+  // 末点提前取整命中时去掉尾随 sleep，并确保最终落在精确目标坐标。
+  if (tokens.length >= 2 && tokens[tokens.length - 2] === 'sleep') tokens.splice(tokens.length - 2, 2);
+  if (lastX !== to.x || lastY !== to.y) tokens.push('mousemove', String(to.x), String(to.y));
   return tokens;
 }
 
@@ -175,6 +187,8 @@ class LinuxAutomationExecutor {
     this.lastObservation = null;
     this.mockCalls = [];
     this._deps = null;
+    this.boundWindowId = 0;
+    this.lastForegroundId = 0;
   }
 
   get resultDir() { return path.join(this.dataDir, 'automation'); }
@@ -202,6 +216,55 @@ class LinuxAutomationExecutor {
 
   _displays() { return screen.getDisplays(); }
 
+  async _ensureWindowFocused(id) {
+    const n = Number(id);
+    if (!Number.isFinite(n) || n <= 0) return { ok: true };
+    let focused = await screen.getFocusedWindowId();
+    if (focused === n) return { ok: true };
+    await screen.runCmd('xdotool', ['windowactivate', '--sync', String(n)], { timeoutMs: 2500 });
+    await sleep(110);
+    focused = await screen.getFocusedWindowId();
+    if (focused === n) return { ok: true };
+    await screen.runCmd('xdotool', ['windowfocus', String(n)], { timeoutMs: 2000 });
+    await sleep(90);
+    focused = await screen.getFocusedWindowId();
+    if (focused === n) return { ok: true };
+    return {
+      ok: false,
+      error: `无法把窗口 ${n} 切到前台并取得输入焦点，操作已中止；该窗口可能已关闭、被最小化或窗口管理器限制了激活，请先 desktop_windows 查看并重新 desktop_observe。`,
+    };
+  }
+
+  async _ensureBoundFocus() {
+    if (!this.boundWindowId) return { ok: true };
+    return this._ensureWindowFocused(this.boundWindowId);
+  }
+
+  async _activateWindowUnderPoint(pt) {
+    const from = await getPointerPosition();
+    const mv = await movePointerSmooth(from, pt);
+    if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
+    await sleep(50);
+    const loc = await screen.runCmd('xdotool', ['getmouselocation', '--shell'], { timeoutMs: 1200 });
+    const wid = loc.ok ? parsePointerWindow(loc.stdout) : 0;
+    if (!wid) return { ok: true };
+    const info = await screen.getWindowDetails(wid);
+    if (!info) return { ok: true };
+    if (screen.isOwnWindow(info)) {
+      // Navi 自己的置顶悬浮窗应穿透；不要把它激活成前台。
+      return { ok: true };
+    }
+    const focused = await screen.getFocusedWindowId();
+    if (focused === Number(info.id)) {
+      this.lastForegroundId = Number(info.id);
+      return { ok: true };
+    }
+    const fr = await this._ensureWindowFocused(info.id);
+    if (!fr.ok) return fr;
+    this.lastForegroundId = Number(info.id);
+    return { ok: true };
+  }
+
   async listWindows() {
     await this._requireXdotool();
     const windows = await screen.listX11Windows();
@@ -215,9 +278,11 @@ class LinuxAutomationExecutor {
     if (!cap || !cap.ok) throw new Error(`全屏截图失败：${(cap && cap.error) || '未知原因'}`);
     let win = null;
     try { win = await screen.getActiveWindowInfo(); } catch (_) { win = null; }
-    const dip = win ? screen.nativeRectToDip(win.nativeRect, this._displays()) : null;
     this.lastObservation = null;
+    this.boundWindowId = 0;
+    this.lastForegroundId = win ? Number(win.id) : 0;
     this._pruneOldShots(shotPath);
+    const nr = win && win.nativeRect ? win.nativeRect : null;
     return {
       ok: true,
       path: cap.path,
@@ -227,13 +292,13 @@ class LinuxAutomationExecutor {
       virtualY: cap.virtualY,
       screenCount: cap.screenCount,
       method: cap.method,
-      foreground: win ? {
+      foreground: win && nr ? {
         title: win.title || '',
         processName: win.processName || win.className || '',
-        x: dip ? dip.x : 0,
-        y: dip ? dip.y : 0,
-        width: dip ? dip.width : 0,
-        height: dip ? dip.height : 0,
+        x: nr.x,
+        y: nr.y,
+        width: nr.width,
+        height: nr.height,
       } : {},
     };
   }
@@ -269,14 +334,22 @@ class LinuxAutomationExecutor {
     const fg = windows.find((w) => w.foreground);
     if (fg) return fg;
     if (windows.length) return windows[0];
-    throw new Error('当前没有可观察的窗口（桌面为空或窗口管理器未运行）。');
+    throw new Error('当前没有可观察的窗口（桌面为空、窗口管理器未运行，或只有 Navi 自身窗口）。');
   }
 
   async observe(options = {}) {
     await this._requireXdotool();
     this._ensureResultDir();
-    const windows = await screen.listX11Windows();
-    const target = this._pickWindow(windows, options);
+    let windows = await screen.listX11Windows();
+    let target = this._pickWindow(windows, options);
+
+    // 观察前先把目标窗口切到前台并等待布局稳定，避免全屏截图被其他窗口遮挡。
+    const fr = await this._ensureWindowFocused(target.id);
+    if (!fr.ok) throw new Error(fr.error);
+    await sleep(130);
+    windows = await screen.listX11Windows();
+    const refreshed = windows.find((w) => Number(w.id) === Number(target.id));
+    if (refreshed) target = refreshed;
 
     const fullPath = path.join(this.resultDir, `screen-${Date.now()}.png`);
     const cap = await screen.captureDesktopToFile(fullPath, { timeoutMs: 8000 });
@@ -292,29 +365,11 @@ class LinuxAutomationExecutor {
         const fullImg = electron.nativeImage.createFromPath(fullPath);
         const size = fullImg.getSize();
         if (size.width > 0 && size.height > 0) {
-          const sx = size.width / cap.width;
-          const sy = size.height / cap.height;
-          const bx = target.bounds.x - cap.virtualX;
-          const by = target.bounds.y - cap.virtualY;
-          const x0 = Math.max(0, Math.round(bx * sx));
-          const y0 = Math.max(0, Math.round(by * sy));
-          const x1 = Math.min(size.width, Math.round((bx + target.bounds.width) * sx));
-          const y1 = Math.min(size.height, Math.round((by + target.bounds.height) * sy));
-          if (x1 - x0 >= 4 && y1 - y0 >= 4) {
-            const crop = fullImg.crop({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+          const cropMeta = screen.computeNativeWindowCrop(cap, target.bounds, size);
+          if (cropMeta) {
+            const crop = fullImg.crop({ x: cropMeta.x0, y: cropMeta.y0, width: cropMeta.width, height: cropMeta.height });
             fs.writeFileSync(shotPath, crop.toPNG());
-            shotMeta = {
-              path: shotPath,
-              width: x1 - x0,
-              height: y1 - y0,
-              screenX: cap.virtualX + x0 / sx,
-              screenY: cap.virtualY + y0 / sy,
-              windowX: target.bounds.x,
-              windowY: target.bounds.y,
-              windowWidth: target.bounds.width,
-              windowHeight: target.bounds.height,
-              method: cap.method,
-            };
+            shotMeta = Object.assign({ path: shotPath }, cropMeta);
             cropped = true;
           }
         }
@@ -352,6 +407,8 @@ class LinuxAutomationExecutor {
     };
     const obs = { ok: true, window: win, screenshot: shotMeta, elements: [] };
     this.lastObservation = obs;
+    this.boundWindowId = Number(target.id);
+    this.lastForegroundId = Number(target.id);
     this._pruneOldShots(shotMeta.path);
     return obs;
   }
@@ -391,7 +448,16 @@ class LinuxAutomationExecutor {
     await sleep(300);
     if (!found) {
       const now = await screen.listX11Windows();
-      found = now.find((w) => w.foreground) || null;
+      found = now.find((w) => w.foreground) || now[0] || null;
+    }
+    if (found) {
+      await this._ensureWindowFocused(found.id);
+      await sleep(100);
+      const after = await screen.listX11Windows();
+      const refreshed = after.find((w) => Number(w.id) === Number(found.id));
+      if (refreshed) found = refreshed;
+      this.lastForegroundId = Number(found.id);
+      this.boundWindowId = 0;
     }
     return { ok: true, window: found ? { id: found.id, title: found.title, process: found.process, bounds: found.bounds } : null, action: 'launch' };
   }
@@ -400,11 +466,13 @@ class LinuxAutomationExecutor {
     await this._requireXdotool();
     const windows = await screen.listX11Windows();
     const target = this._pickWindow(windows, options);
-    await screen.runCmd('xdotool', ['windowactivate', '--sync', String(target.id)], { timeoutMs: 2500 });
-    await screen.runCmd('xdotool', ['windowfocus', String(target.id)], { timeoutMs: 2000 });
-    await sleep(200);
+    const fr = await this._ensureWindowFocused(target.id);
+    if (!fr.ok) return { ok: false, error: fr.error };
+    await sleep(130);
     const after = await screen.listX11Windows();
-    const w = after.find((x) => x.id === target.id) || target;
+    const w = after.find((x) => Number(x.id) === Number(target.id)) || target;
+    this.boundWindowId = Number(target.id);
+    this.lastForegroundId = Number(target.id);
     return { ok: true, action: 'focus', window: { id: w.id, title: w.title, process: w.process, bounds: w.bounds } };
   }
 
@@ -420,22 +488,46 @@ class LinuxAutomationExecutor {
     const x = Number(args && args.x);
     const y = Number(args && args.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return screen.dipPointToNative(x, y, this._displays());
+    // 观察截图元数据与执行器坐标统一为 X11 原生物理像素，这里只做取整。
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+
+  async _nativePoint(args) {
+    const pt = this._pointToNative(args);
+    if (!pt) return { error: '坐标无效：x / y 必须是数字。' };
+    if (!this.boundWindowId) return { pt };
+    const fr = await this._ensureBoundFocus();
+    if (!fr.ok) return { error: fr.error };
+    return { pt };
   }
 
   async click(args = {}) {
     await this._requireXdotool();
     if (args.element_id) return { ok: false, error: this._staleElementError(args.element_id) };
-    const pt = this._pointToNative(args);
-    if (!pt) return { ok: false, error: '点击坐标无效：x / y 必须是数字。' };
     const button = Object.prototype.hasOwnProperty.call(BUTTON_MAP, args.button) ? BUTTON_MAP[args.button] : 1;
     const clicks = Math.min(3, Math.max(1, Math.round(Number(args.clicks) || 1)));
-    const from = await getPointerPosition();
-    const mv = await movePointerSmooth(from, pt);
-    if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
-    await sleep(30);
+    const pt = this._pointToNative(args);
+    if (!pt) return { ok: false, error: '点击坐标无效：x / y 必须是数字。' };
+    if (this.boundWindowId) {
+      const fr = await this._ensureBoundFocus();
+      if (!fr.ok) return { ok: false, error: fr.error };
+      const from = await getPointerPosition();
+      const mv = await movePointerSmooth(from, pt);
+      if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
+      await sleep(30);
+    } else {
+      const act = await this._activateWindowUnderPoint(pt);
+      if (!act.ok) return { ok: false, error: act.error };
+      await sleep(30);
+    }
     const ck = await screen.runCmd('xdotool', ['click', '--repeat', String(clicks), '--delay', '120', String(button)], { timeoutMs: 3000 });
     if (!ck.ok) return { ok: false, error: `点击失败：${ck.error || ck.stderr}` };
+    if (!this.boundWindowId) {
+      try {
+        const aw = await screen.getActiveWindowInfo();
+        if (aw) this.lastForegroundId = Number(aw.id);
+      } catch (_) { /* ignore */ }
+    }
     return { ok: true, action: 'click' };
   }
 
@@ -457,9 +549,16 @@ class LinuxAutomationExecutor {
     if (!pt) return { ok: false, error: '滚动坐标无效：x / y 必须是数字。' };
     const amount = Math.min(12, Math.max(1, Math.round(Number(args.amount) || 3)));
     const button = args.direction === 'up' ? 4 : 5;
-    const from = await getPointerPosition();
-    const mv = await movePointerSmooth(from, pt);
-    if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
+    if (this.boundWindowId) {
+      const fr = await this._ensureBoundFocus();
+      if (!fr.ok) return { ok: false, error: fr.error };
+      const from = await getPointerPosition();
+      const mv = await movePointerSmooth(from, pt);
+      if (!mv.ok) return { ok: false, error: `移动鼠标失败：${mv.error || mv.stderr}` };
+    } else {
+      const act = await this._activateWindowUnderPoint(pt);
+      if (!act.ok) return { ok: false, error: act.error };
+    }
     await sleep(30);
     const ck = await screen.runCmd('xdotool', ['click', '--repeat', String(amount), '--delay', '60', String(button)], { timeoutMs: 3000 });
     if (!ck.ok) return { ok: false, error: `滚动失败：${ck.error || ck.stderr}` };
@@ -468,9 +567,16 @@ class LinuxAutomationExecutor {
 
   async drag(args = {}) {
     await this._requireXdotool();
-    const from = screen.dipPointToNative(args.from_x, args.from_y, this._displays());
-    const to = screen.dipPointToNative(args.to_x, args.to_y, this._displays());
-    if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) return { ok: false, error: '拖拽坐标无效。' };
+    const from = this._pointToNative({ x: args.from_x, y: args.from_y });
+    const to = this._pointToNative({ x: args.to_x, y: args.to_y });
+    if (!from || !to) return { ok: false, error: '拖拽坐标无效。' };
+    if (this.boundWindowId) {
+      const fr = await this._ensureBoundFocus();
+      if (!fr.ok) return { ok: false, error: fr.error };
+    } else {
+      const act = await this._activateWindowUnderPoint(from);
+      if (!act.ok) return { ok: false, error: act.error };
+    }
     const pointer = await getPointerPosition();
     const argsArr = [
       ...smoothMoveArgs(pointer, from, { durationMs: 140, easing: 'inout' }),
@@ -483,6 +589,7 @@ class LinuxAutomationExecutor {
     ];
     let res = await screen.runCmd('xdotool', argsArr, { timeoutMs: 5000 });
     if (!res.ok) {
+      await screen.runCmd('xdotool', ['mouseup', '1'], { timeoutMs: 1200 });
       res = await screen.runCmd('xdotool', [
         'mousemove', String(from.x), String(from.y),
         'mousedown', '1',
@@ -491,6 +598,7 @@ class LinuxAutomationExecutor {
         'sleep', '0.08',
         'mouseup', '1',
       ], { timeoutMs: 4000 });
+      if (!res.ok) await screen.runCmd('xdotool', ['mouseup', '1'], { timeoutMs: 1200 });
     }
     if (!res.ok) return { ok: false, error: `拖拽失败：${res.error || res.stderr}` };
     return { ok: true, action: 'drag' };
@@ -500,6 +608,16 @@ class LinuxAutomationExecutor {
     await this._requireXdotool();
     const combo = normalizeKeyCombo(args.keys);
     if (!combo) return { ok: false, error: `无法识别的按键：${args.keys || '（空）'}` };
+    const targetId = this.boundWindowId || this.lastForegroundId;
+    if (targetId) {
+      const fr = await this._ensureWindowFocused(targetId);
+      if (!fr.ok) return { ok: false, error: fr.error };
+    } else {
+      const focused = await screen.getFocusedWindowId();
+      if (!focused) return { ok: false, error: '没有可接收按键的前台窗口，请先 desktop_observe 或 desktop_click。' };
+      const info = await screen.getWindowDetails(focused);
+      if (info && screen.isOwnWindow(info)) return { ok: false, error: '当前焦点在 Navi 自身窗口，不能向自己发送按键；请先激活或观察目标窗口。' };
+    }
     const res = await screen.runCmd('xdotool', ['key', '--clearmodifiers', '--delay', '30', combo], { timeoutMs: 4000 });
     if (!res.ok) return { ok: false, error: `按键失败：${res.error || res.stderr}` };
     return { ok: true, action: 'key' };
@@ -532,12 +650,21 @@ class LinuxAutomationExecutor {
   }
 
   async type(args = {}) {
-    const deps = await this._requireXdotool();
     const text = args.text == null ? '' : String(args.text);
     if (!text) return { ok: false, error: 'text 不能为空。' };
     if (args.element_id) {
-      // Linux 没有语义控件：忽略 element_id，按当前焦点输入（模型应先点击输入框）。
-      this.logError('automation:type', new Error(`忽略 element_id=${args.element_id}（Linux 无 AT-SPI），按当前焦点输入`));
+      return { ok: false, error: 'Linux 后端不支持通过 element_id 输入文字（没有语义控件）；请先用 desktop_click 点击输入框坐标，再调用 desktop_type 只传 text。' };
+    }
+    const deps = await this._requireXdotool();
+    const targetId = this.boundWindowId || this.lastForegroundId;
+    if (targetId) {
+      const fr = await this._ensureWindowFocused(targetId);
+      if (!fr.ok) return { ok: false, error: fr.error };
+    } else {
+      const focused = await screen.getFocusedWindowId();
+      if (!focused) return { ok: false, error: '没有可输入文字的前台窗口，请先 desktop_observe 或 desktop_click。' };
+      const info = await screen.getWindowDetails(focused);
+      if (info && screen.isOwnWindow(info)) return { ok: false, error: '当前焦点在 Navi 自身窗口，不能向自己输入文字；请先观察或点击目标输入框。' };
     }
     if (deps.hasXclip) {
       const previous = await this._readClipboard();
@@ -604,6 +731,8 @@ class LinuxAutomationExecutor {
 
   async close() {
     this.lastObservation = null;
+    this.boundWindowId = 0;
+    this.lastForegroundId = 0;
   }
 }
 
@@ -615,5 +744,6 @@ module.exports = {
   isUrl,
   BUTTON_MAP,
   parsePointerLocation,
+  parsePointerWindow,
   smoothMoveArgs,
 };

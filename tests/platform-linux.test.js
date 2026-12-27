@@ -220,6 +220,53 @@ try {
     linuxScreen.blitBitmap(canvas, 8, 2, bmpA, 4, 2, 0, 0);
     linuxScreen.blitBitmap(canvas, 8, 2, bmpB, 4, 2, 4, 0);
     check(canvas[0] === 0x11 && canvas[4 * 4] === 0x22 && canvas[7 * 4] === 0x22, 'blitBitmap 将左屏与右屏像素拼到虚拟桌面画布的正确偏移');
+
+    // 混合缩放：左屏 2x (1920x1080 DIP → 3840x2160 原生)，右屏 1x (1920x1080 原生，原生起点 3840)。
+    const mixed = [
+      { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 2, nativeBounds: { x: 0, y: 0, width: 3840, height: 2160 } },
+      { id: 2, bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, nativeBounds: { x: 3840, y: 0, width: 1920, height: 1080 } },
+    ];
+    const mixedDip = linuxScreen.nativeRectToDip({ x: 4000, y: 200, width: 800, height: 400 }, mixed);
+    check(mixedDip.x === 2080 && mixedDip.y === 200 && mixedDip.width === 800 && mixedDip.height === 400, '混合缩放按 rect 中心所在屏的 nativeBounds 换算，右屏 1x 不被左屏 2x 影响');
+    const mixedNat = linuxScreen.dipPointToNative(2880, 500, mixed);
+    check(mixedNat.x === 4800 && mixedNat.y === 500, '混合缩放下右屏 DIP 点按右侧原生原点还原物理像素');
+    const leftHi = [
+      { id: 1, bounds: { x: -1920, y: 0, width: 1920, height: 1080 }, scaleFactor: 2, nativeBounds: { x: 0, y: 0, width: 3840, height: 2160 } },
+      { id: 2, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, nativeBounds: { x: 3840, y: 0, width: 1920, height: 1080 } },
+    ];
+    const negNat = linuxScreen.dipPointToNative(-100, 50, leftHi);
+    check(negNat.x === 3640 && negNat.y === 100, '负原点 DIP 屏叠加原生 xrandr 原点时坐标换算正确');
+    const autoLayout = linuxScreen.computeNativeLayout([
+      { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 2 },
+      { id: 2, bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
+    ]);
+    check(autoLayout[0].nativeBounds.width === 3840 && autoLayout[1].nativeBounds.x === 3840 && autoLayout[1].nativeBounds.width === 1920, '无 xrandr 时按 DIP 行列重叠推算各屏物理原点与尺寸');
+
+    const xr = linuxScreen.parseXrandrMonitors('Monitors: 2\n 0: +*HDMI-1 3840/600x2160/340+0+0  HDMI-1\n 1: +DP-1 1920/530x1080/300+3840+0  DP-1\n');
+    check(xr.length === 2 && xr[0].width === 3840 && xr[0].height === 2160 && xr[0].x === 0 && xr[1].x === 3840 && xr[1].width === 1920, '解析 xrandr --listmonitors 的原生物理矩形');
+
+    // import 2x 截图：PNG 头尺寸 3840x2160 作为物理输出，不接受 Electron DIP 尺寸；窗口裁剪按原生像素 1:1。
+    const png = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
+    png.writeUInt32BE(3840, 16);
+    png.writeUInt32BE(2160, 20);
+    const pngSize = linuxScreen.parsePngDimensions(png);
+    check(pngSize && pngSize.width === 3840 && pngSize.height === 2160, 'PNG IHDR 解析得到实际物理像素尺寸');
+    const importMeta = linuxScreen.makeImportCaptureResult('/tmp/navi-import.png', pngSize, 2);
+    check(importMeta.width === 3840 && importMeta.height === 2160 && importMeta.virtualX === 0 && importMeta.virtualY === 0 && importMeta.method === 'linux-import', 'import 回退元数据使用物理像素且原点为 X11 根坐标 (0,0)');
+    const crop = linuxScreen.computeNativeWindowCrop(importMeta, { x: 100, y: 200, width: 800, height: 600 }, { width: 3840, height: 2160 });
+    check(crop && crop.x0 === 100 && crop.y0 === 200 && crop.width === 800 && crop.height === 600 && crop.screenX === 100 && crop.screenY === 200, '2x 屏幕上观察裁剪元数据保持物理像素 1:1，不会二次缩放');
+    const cropScaled = linuxScreen.computeNativeWindowCrop(importMeta, { x: 100, y: 200, width: 800, height: 600 }, { width: 1920, height: 1080 });
+    check(cropScaled && cropScaled.x0 === 50 && cropScaled.width === 400 && cropScaled.screenX === 100 && cropScaled.screenY === 200 && cropScaled.windowWidth === 800, '展示图被发送前等比缩小后，裁剪回算仍映射到原生物理坐标');
+
+    const oldSmoke = process.env.NAVI_LINUX_SMOKE;
+    delete process.env.NAVI_LINUX_SMOKE;
+    check(linuxScreen.isOwnWindow({ pid: process.pid, processName: 'electron' }) === true, '排除 Navi 自身进程窗口（pid 匹配）');
+    check(linuxScreen.isOwnWindow({ pid: 999999, processName: 'navi' }) === true && linuxScreen.isOwnWindow({ pid: 999999, className: 'Navi' }) === true, '排除进程名或 WM_CLASS 为 Navi 的窗口');
+    check(linuxScreen.isOwnWindow({ pid: 999999, processName: 'firefox' }) === false, '非 Navi 窗口不被误排除');
+    process.env.NAVI_LINUX_SMOKE = '1';
+    check(linuxScreen.isOwnWindow({ pid: process.pid, processName: 'electron' }) === false, '烟测模式允许同进程测试窗口作为观测目标');
+    if (oldSmoke === undefined) delete process.env.NAVI_LINUX_SMOKE; else process.env.NAVI_LINUX_SMOKE = oldSmoke;
   }
 
   console.log('■ Linux OCR 语言包解析与按键规范化');
@@ -235,6 +282,12 @@ try {
     check(linuxAutomation.normalizeKeyCombo('F5') === 'F5', 'F5 功能键');
     check(linuxAutomation.normalizeKeyCombo('Ctrl+这不是键') === '', '无法识别的按键返回空字符串（调用方报错而不是乱按）');
     check(linuxAutomation.isUrl('https://example.com') && !linuxAutomation.isUrl('gedit'), '区分 URL 与应用名');
+    const exec = new linuxAutomation.LinuxAutomationExecutor({ dataDir: root });
+    check(exec._pointToNative({ x: 3840, y: 2160 }).x === 3840 && exec._pointToNative({ x: 3840, y: 2160 }).y === 2160, 'Linux 执行器坐标按原生物理像素直通，不做 DIP 换算');
+    const pt = linuxAutomation.parsePointerLocation('X=123\nY=456\nSCREEN=0\nWINDOW=789\n');
+    check(pt.x === 123 && pt.y === 456 && linuxAutomation.parsePointerWindow('X=123\nY=456\nSCREEN=0\nWINDOW=789\n') === 789, '解析指针位置与指针下窗口 id');
+    const sm = linuxAutomation.smoothMoveArgs({ x: 0, y: 0 }, { x: 100, y: 50 });
+    check(sm[0] === 'mousemove' && sm[sm.length - 3] === 'mousemove' && sm[sm.length - 2] === '100' && sm[sm.length - 1] === '50', '平滑移动参数以目标坐标结尾');
   }
 
   console.log('\n结果：' + passed + ' 通过，0 失败');

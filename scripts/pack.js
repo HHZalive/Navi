@@ -48,6 +48,33 @@ function findElectronZipDir(version) {
   return '';
 }
 
+function buildNativeLibrary() {
+  const cscCandidates = [
+    path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ];
+  const csc = cscCandidates.find((p) => fs.existsSync(p));
+  if (!csc) {
+    throw new Error('未找到 C# 编译器 csc.exe，无法重新编译 NaviNative.dll。');
+  }
+  const source = path.join(ROOT, 'src', 'lib', 'NaviNative.cs');
+  const outFile = path.join(ROOT, 'src', 'lib', 'NaviNative.dll');
+  if (!fs.existsSync(source)) throw new Error('缺少 NaviNative.cs，无法编译桌面自动化原生组件。');
+  const args = [
+    '/nologo',
+    '/target:library',
+    '/optimize+',
+    '/codepage:65001',
+    '/out:' + outFile,
+    source,
+  ];
+  const res = spawnSync(csc, args, { stdio: 'inherit', windowsHide: true });
+  if (res.status !== 0 || !fs.existsSync(outFile) || fs.statSync(outFile).size < 1024) {
+    throw new Error('NaviNative.dll 编译失败，退出码 ' + res.status);
+  }
+  console.log('[pack] 已从源码重新编译：' + outFile);
+}
+
 function buildLauncher() {
   const cscCandidates = [
     path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
@@ -309,6 +336,7 @@ async function main() {
   if (zipDir) options.electronZipDir = zipDir;
 
   const started = Date.now();
+  buildNativeLibrary();
   try {
     fs.rmSync(PACK_TMP, { recursive: true, force: true });
     const appPaths = await packager(options);

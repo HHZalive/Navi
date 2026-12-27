@@ -147,6 +147,7 @@ function startMockServer() {
       const isAutoBatchScenario = latestToolIds.includes('call_batch_') || last.includes('自动化批量测试');
       const isAutoGuardScenario = latestToolIds.includes('call_guard_') || last.includes('直接点击测试');
       const isAutoCancelScenario = latestToolIds.includes('call_cancel_') || last.includes('自动化取消测试');
+      const isAutoVerifyFailScenario = latestToolIds.includes('call_verify_') || last.includes('自动化未确认中止测试');
       const isToolUnsupportedScenario = last.includes('不支持工具测试');
 
       const sendSse = (handler) => {
@@ -247,6 +248,29 @@ function startMockServer() {
 
       if (isAutoCancelScenario && hasTools && toolCount === 0) {
         sendToolCalls([{ id: 'call_cancel_wait', name: 'desktop_wait', args: { seconds: 8 } }]);
+        return;
+      }
+
+      if (isAutoVerifyFailScenario && hasTools) {
+        if (toolCount === 0) {
+          sendToolCalls([{ id: 'call_verify_observe', name: 'desktop_observe', args: {} }]);
+          return;
+        }
+        if (toolCount === 1) {
+          sendToolCalls([{
+            id: 'call_verify_batch',
+            name: 'desktop_batch',
+            args: {
+              actions: [
+                { tool: 'desktop_set_value', args: { element_id: 'e2', value: '__NAVI_TEST_UNVERIFIED__' } },
+                { tool: 'desktop_click', args: { x: 320, y: 180 } },
+              ],
+            },
+          }]);
+          return;
+        }
+        const verifyText = toolMessages.map((m) => textOf(m.content)).join('\n');
+        sendFinalText(verifyText.includes('未读回确认') ? '已收到填写未确认错误并中止后续动作' : '意外：未触发未确认中止');
         return;
       }
 
@@ -1569,6 +1593,20 @@ async function testDesktopAutomation(mock) {
   const convBatch = readJson(path.join(dataDir, 'conversation.json'));
   const lastBatchMsg = convBatch.messages[convBatch.messages.length - 1];
   check(lastBatchMsg.status === 'done' && lastBatchMsg.meta.tools.some((t) => t.name === 'desktop_batch' && t.status === 'done'), 'desktop_batch 工具步骤记录为完成');
+
+  // 4b) set_value 读回不一致（verified=false）时中止整批，不执行后续点击
+  const beforeVerifyFail = mock.state.requests.length;
+  await sendPrompt(page, '自动化未确认中止测试');
+  const verifyFailDone = await waitLastCard(page, 'doneInclude', '已收到填写未确认错误并中止后续动作', 15000);
+  check(verifyFailDone.text.includes('已收到填写未确认错误并中止后续动作'), 'set_value 返回 verified=false 时按失败处理并告知模型');
+  const verifyReqs = mock.state.requests.slice(beforeVerifyFail);
+  const verifyToolMsg = verifyReqs[2] && verifyReqs[2].body.messages.find((m) => m.role === 'tool' && m.tool_call_id === 'call_verify_batch');
+  check(Boolean(verifyToolMsg) && String(verifyToolMsg.content).includes('未读回确认') && String(verifyToolMsg.content).includes('"tool":"desktop_set_value"') && String(verifyToolMsg.content).includes('"completed":[]'), 'batch 在第一个未确认动作后中止并回传失败项与已完成列表');
+  const verifyCalls = await app.evaluate(() => global.__daTest.getAutomationCalls());
+  check(verifyCalls.some((c) => c.name === 'desktop_set_value') && !verifyCalls.some((c) => c.name === 'desktop_click'), 'verified=false 后未执行批量中的后续 desktop_click');
+  const convVerifyFail = readJson(path.join(dataDir, 'conversation.json'));
+  const lastVerifyMsg = convVerifyFail.messages[convVerifyFail.messages.length - 1];
+  check(lastVerifyMsg.meta.tools.some((t) => t.name === 'desktop_batch' && t.status === 'error'), '未确认的批量步骤在元数据中标记为 error');
 
   // 5) 模型接口不支持 tools 时自动降级为普通对话并告知模型
   const beforeUnsupported = mock.state.requests.length;

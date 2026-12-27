@@ -1135,6 +1135,9 @@ function setAutomationOverlayPassThrough(active) {
       mainWindow.setAlwaysOnTop(process.platform === 'win32');
       mainWindow.setIgnoreMouseEvents(true, { forward: true });
       mainWindow.setOpacity(1);
+      if (process.platform === 'linux') {
+        try { mainWindow.blur(); } catch (_) { /* ignore */ }
+      }
     } else {
       mainWindow.setIgnoreMouseEvents(false);
       mainWindow.setOpacity(1);
@@ -1303,6 +1306,7 @@ function findObservedElementAtPoint(executor, screenX, screenY) {
   let bestArea = Infinity;
   for (const el of elements) {
     if (!el || el.enabled === false) continue;
+    if (!supportsSemanticInvoke(el)) continue;
     const b = el.bounds;
     if (!b) continue;
     const x = Number(b.x);
@@ -1525,20 +1529,26 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
     const elementId = String(parsedArgs.element_id || '').trim();
     if (!elementId) return done('error', '没有指定 element_id', { ok: false, error: 'element_id 不能为空。' });
     const meta = findObservedElement(executor, elementId);
+    if (!meta) return done('error', '控件编号已过期', { ok: false, error: `控件编号 ${elementId} 不在最新窗口观察中，请先 desktop_observe 后使用新的 element_id。` });
     execArgs = { element_id: elementId };
-    summary = `调用控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
+    summary = `调用控件 ${elementId}${meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
   } else if (name === 'desktop_set_value') {
     const elementId = String(parsedArgs.element_id || '').trim();
     if (!elementId) return done('error', '没有指定 element_id', { ok: false, error: 'element_id 不能为空。' });
     const value = parsedArgs.value == null ? '' : String(parsedArgs.value);
     const meta = findObservedElement(executor, elementId);
+    if (!meta) return done('error', '控件编号已过期', { ok: false, error: `控件编号 ${elementId} 不在最新窗口观察中，请先 desktop_observe 后使用新的 element_id。` });
     execArgs = { element_id: elementId, value };
-    summary = `设置控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 14)}）` : ''} 为“${trimText(value, 32)}”`;
+    summary = `设置控件 ${elementId}${meta.name ? `（${trimText(meta.name, 14)}）` : ''} 为“${trimText(value, 32)}”`;
   } else if (name === 'desktop_type') {
     const text = parsedArgs.text == null ? '' : String(parsedArgs.text);
     if (!text) return done('error', '没有可输入的文字', { ok: false, error: 'text 不能为空。' });
-    let elementId = String(parsedArgs.element_id || '').trim();
-    if (!elementId) {
+    const explicitElementId = String(parsedArgs.element_id || '').trim();
+    let elementId = explicitElementId;
+    if (elementId) {
+      const meta = findObservedElement(executor, elementId);
+      if (!meta) return done('error', '控件编号已过期', { ok: false, error: `控件编号 ${elementId} 不在最新窗口观察中，请先 desktop_observe 后使用新的 element_id。` });
+    } else {
       const obs = executor && executor.lastObservation;
       const focusedEditable = obs && Array.isArray(obs.elements)
         ? obs.elements.filter((e) => e && e.enabled !== false && e.focused
@@ -1566,18 +1576,19 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   } else if (name === 'desktop_click' || name === 'desktop_move' || name === 'desktop_scroll') {
     const elementId = String(parsedArgs.element_id || '').trim();
     if (elementId) {
+      const meta = findObservedElement(executor, elementId);
+      if (!meta) return done('error', '控件编号已过期', { ok: false, error: `控件编号 ${elementId} 不在最新窗口观察中，请先 desktop_observe 后使用新的 element_id。` });
       execArgs = { ...execArgs, element_id: elementId };
       delete execArgs.x;
       delete execArgs.y;
-      const meta = findObservedElement(executor, elementId);
       const button = ['left', 'right', 'middle'].includes(parsedArgs.button) ? parsedArgs.button : 'left';
       const clicks = Math.min(3, Math.max(1, Math.round(Number(parsedArgs.clicks) || 1)));
       if (name === 'desktop_click' && button === 'left' && clicks === 1 && supportsSemanticInvoke(meta)) {
         execName = 'desktop_invoke';
         execArgs = { element_id: elementId };
-        summary = `调用控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
+        summary = `调用控件 ${elementId}${meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
       } else {
-        summary = `${toolLabel(name)}控件 ${elementId}${meta && meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
+        summary = `${toolLabel(name)}控件 ${elementId}${meta.name ? `（${trimText(meta.name, 20)}）` : ''}`;
       }
     } else {
       const mapped = applyPoint('x', 'y');
@@ -1632,16 +1643,22 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
     const message = (res && res.error) ? res.error : '操作失败。';
     return done('error', message, { ok: false, error: message });
   }
+  if (name === 'desktop_set_value' && res.verified === false) {
+    const message = `填写后的内容未读回确认${res.value !== undefined ? `（当前读回：${trimText(String(res.value), 60)}）` : ''}，未确认成功，已中止后续操作。`;
+    return done('error', message, { ok: false, error: message });
+  }
   if (name === 'desktop_launch') {
     const w = res.window;
     summary = w && w.title ? `打开 ${trimText(w.title, 36)}` : summary;
+    if (executor) executor.lastObservation = null;
   }
   if (name === 'desktop_focus') {
     const w = res.window;
     if (w && w.title) summary = `切换到窗口“${trimText(w.title, 36)}”`;
+    if (executor) executor.lastObservation = null;
   }
   if (name === 'desktop_set_value') {
-    if (res.verified === false) summary += '（未读回确认，请查看窗口）';
+    // verified=false 已在上面按失败中止，不再继续 batch 后续动作。
   }
   return done('done', summary, {
     ok: true,
@@ -1684,6 +1701,7 @@ async function captureAutomationObservation(executor, preObs = null) {
     height: Number(shotInfo.height) > 0 ? Number(shotInfo.height) : shot.height,
     screenX: Number.isFinite(Number(shotInfo.screenX)) ? Number(shotInfo.screenX) : 0,
     screenY: Number.isFinite(Number(shotInfo.screenY)) ? Number(shotInfo.screenY) : 0,
+    method: String(shotInfo.method || ''),
     sentWidth: shot.sentWidth || shot.width,
     sentHeight: shot.sentHeight || shot.height,
     window: win,
@@ -1808,6 +1826,9 @@ function buildObservationText(step, obs) {
     `这是第 ${step} 步操作后的目标窗口观察。当前目标窗口：${title}（${kind}，进程 ${w.process || '未知'}${owner}，窗口ID ${w.id}）。`,
     `窗口截图的可见尺寸为 ${meta.sentWidth}×${meta.sentHeight}（窗口截图坐标范围：x 0-${meta.sentWidth - 1}，y 0-${meta.sentHeight - 1}）。`,
   ];
+  if (meta.method === 'copyfromscreen') {
+    lines.push('注意：这张窗口截图由屏幕矩形回退截取，可能包含盖在目标窗口上的其他窗口或 Navi 自己的置顶悬浮框；被遮挡区域不代表目标窗口内容，必要时先关闭/移开遮挡窗口或重新 desktop_observe。');
+  }
   if (elements.length) {
     lines.push('可交互控件列表（element_id 仅在本次观察有效；优先用 desktop_invoke 调用按钮/菜单/链接，用 desktop_set_value 填写输入框或文件名，用 desktop_type 向编辑区输入，用 desktop_click(element_id) 点击控件）：');
     elements.slice(0, 80).forEach((el) => lines.push(formatObservedElement(el)));
