@@ -4,9 +4,31 @@
 
 ## 1.3.19
 
-版本号升至 **1.3.19**。本次修复桌面端鼠标操控专项审查中的 Windows / Linux 自动化问题，覆盖控件编号、窗口焦点、坐标体系、截图、输入注入、结果校验与打包重编。
+版本号升至 **1.3.19**。本次优化桌面操控的响应速度与批量执行，修复高 DPI 窗口截图偏移，并修复 Windows / Linux 桌面自动化审查中的控件编号、窗口焦点、坐标体系、截图、输入注入、结果校验与打包重编问题。响应速度与防重复盲点的控制链思路参考 QwenDive（https://github.com/SSS-Sunshine/QwenDive）。
 
-### 一、Windows 桌面自动化
+### 一、桌面操控响应速度优化
+
+- `src/lib/NaviNative.cs` 重编 `NaviNative.dll`：平滑移动改为 34–110ms、5–12 步缓出曲线，点击、双击、拖拽、滚动和组合键的按压力度与间隔缩短；拖拽默认时长由 520ms 降到 360ms。
+- `src/lib/automation-helper.ps1` 的 `Focus-TargetWindow` 在目标窗口已处于前台时直接返回，不再重复聚焦等待；最小化窗口恢复等待由 250ms 降到 150ms。
+- `src/lib/automation.js` 同步拖拽时长默认值。
+- `src/main.js` 桌面动作批次结束后的固定等待由 520ms 降到 220ms，启动动作等待由 1100ms 降到 900ms；本批已包含 `desktop_observe` 或 `desktop_screenshot` 结果时不再额外等待。
+- `src/lib/automation-helper.ps1` 的 `Get-UiaWindowElement` 优先用 `AutomationElement.FromHandle` 直接获取目标窗口控件树，失败再回退原有查找。
+- `src/main.js` 记录最近一次桌面改写动作签名和观察指纹（窗口、控件列表与截图哈希）；连续执行相同动作且界面无变化时，在观察消息中提示模型改用 `element_id` 语义控件、快捷键或重新观察，避免重复盲点。
+- 系统提示词补充多步任务的内部阶段核对、禁止在批内插入 `desktop_move`、重复无效时立即换策略以及完成后直接汇报，减少多余往返。
+
+### 二、`desktop_batch` 批量工具与操作约束
+
+- `src/lib/automation.js` 新增 `desktop_batch` 工具定义：一次调用可携带 1–8 个按顺序执行的低层动作（调用控件、填写、点击、移动、输入、按键、滚动、拖拽、等待）；新增 `normalizeDesktopBatchActions` 校验动作数量、工具名与参数，禁止嵌套观察、截图、启动、聚焦、列窗口或再次批量。
+- `src/main.js` 的 `executeAutomationTool` 支持递归执行 `desktop_batch` 内动作：整批连续执行，失败立即中止并回报已完成与失败项；整批结束后只做一次统一观察，不再每个动作单独截图等待。
+- 批量动作纳入重复动作检测签名，并将 `desktop_batch` 设为当前批次边界工具。
+- `src/main.js` 系统提示词与每次观察消息补充约束：每次行动前先在内部规划 2–4 步，把不依赖中途新画面的连续动作一次性放进 `desktop_batch`（推荐 2–8 个），只有需要查看新窗口、菜单或操作结果时才单独观察。
+- 提示模型优先使用 `desktop_batch`，不要每个 `desktop_click` / `desktop_type` / `desktop_key` 都停下来等待新截图；任务完成后直接汇报，减少多余反问。
+
+### 三、高 DPI 窗口截图与坐标校准
+
+- `src/lib/automation-helper.ps1` 的 `Capture-WindowShot` 在 `PrintWindow` 截图后检测实际绘制区域；当绘制区域明显小于窗口物理尺寸且占比不少于一半时，将实际绘制区域缩放到窗口物理尺寸，保证窗口截图与屏幕点击使用同一坐标比例，修复非 100% 系统缩放下窗口截图只绘制左上角、导致窗口截图坐标映射到屏幕后整体偏移的问题。
+
+### 四、Windows 桌面自动化
 
 - `src/lib/automation-helper.ps1` 的 `element_id` 改为跨观察单调递增，每次 observe / focus / launch / screenshot 清空旧缓存，避免新列表复用旧编号；`src/main.js` 在调用控件前校验编号必须存在于最新窗口观察，launch / focus 成功后清空旧观察。
 - 显式 `window_id` / `title` 未命中时直接返回 `window_not_found`，不再回退到其他窗口；显式 `window_id` 命中后不再被 owned 对话框替换；owned 对话框只认真正模态的弹窗。
@@ -20,7 +42,7 @@
 - DPI 初始化改为 Per-Monitor V2（失败回退系统 DPI），初始化失败返回 `dpi_init_failed`；`Capture-WindowShot` 改用 `LockBits` 读取像素并由 `NaviNative.OpaqueBounds` 计算非透明包围盒，移除 0.5 比例下限，覆盖 200% / 300% 缩放，全透明时回退 `CopyFromScreen`。
 - `src/lib/automation.js` 为新错误码补充中文说明。
 
-### 二、Linux 桌面自动化
+### 五、Linux 桌面自动化
 
 - `src/platform/linux/screen.js` 重写坐标与截图流程：通过 `xrandr --listmonitors` 或 DIP 排列推算每屏 `nativeBounds`，坐标统一使用 X11 原生物理像素；`nativeRectToDip` / `dipPointToNative` 按实际原生原点与混合缩放换算。
 - `captureWithDesktopCapturer` 按显示器原生尺寸合成虚拟桌面；`captureWithImport` 用 PNG 实际物理尺寸并在元数据中标记根窗口原点 `(0,0)`；观察裁剪元数据保持物理像素并支持展示图缩小后的映射。
@@ -28,75 +50,13 @@
 - `src/platform/linux/automation.js` 观察前激活目标并记录绑定窗口，后续点击、滚动、拖拽、按键、输入前核对 / 恢复焦点；全屏坐标动作按指针下窗口激活；`type` 收到 `element_id` 时明确提示改用坐标点击后输入。
 - Linux 执行器拒绝不存在的语义操作并返回可执行提示，文本输入保留剪贴板粘贴回退并恢复原剪贴板。
 
-### 三、构建与测试
+### 六、构建与测试
 
 - `scripts/pack.js` 打包前使用 `csc.exe` 从 `src/lib/NaviNative.cs` 重新编译 `src/lib/NaviNative.dll`，避免发布包携带旧原生组件。
 - 新增 `tests/desktop-helper.test.js`：验证 `OpaqueBounds` 的 200% / 300% 包围盒与全透明处理，以及真实 helper 的显式窗口未找到、元素编号代次失效、focus 清缓存、`set_value` 读回确认、密码框不返回假成功、键盘输入焦点校验。
-- `tests/platform-linux.test.js` 增加混合缩放、负原点、`xrandr` 解析、import 2x 元数据、裁剪回算与自身窗口过滤测试；`tests/desktop-hardening.test.js` 增加新错误码映射测试；`tests/e2e.js` 增加 `verified=false` 中止 batch 的场景。
-- `npm test` 全部通过；`E2E_ONLY=automation node tests/e2e.js` 55 项通过；已生成 `release/windows/Navi-1.3.19-win32-x64.zip` 并覆盖安装本机 Navi。
-
----
-
-## 1.3.18
-
-版本号升至 **1.3.18**。本次修复非 100% 系统缩放下窗口截图只绘制左上角、导致窗口截图坐标映射到屏幕后整体偏移的问题，Windows 与 Linux 共用主循环逻辑同步生效。
-
-### 一、修复高 DPI 窗口截图坐标偏移
-
-- `src/lib/automation-helper.ps1` 的 `Capture-WindowShot` 在 `PrintWindow` 截图后检测实际绘制区域；当绘制区域明显小于窗口物理尺寸且占比不少于一半时，将实际绘制区域缩放到窗口物理尺寸，保证窗口截图与屏幕点击使用同一坐标比例。
-
-### 二、测试
-
-- `npm test` 全部通过。
-- 使用 `mouse_test.py` 临时修正副本（仅修正原脚本单击绿色圆靶命中后未计数的问题，原文件未改）实测 1.3.18：125% 缩放下窗口截图尺寸为 995×804，截图靶心坐标映射到屏幕与实际位置一致；综合测试 11 个目标全部命中（单击 5、双击 2、拖拽 2、右键 2），失误 0 次，命中率 100.0%，用时 35.51s。
-
----
-
-## 1.3.17
-
-版本号升至 **1.3.17**。本次为桌面操控新增一次下发多个连续动作的批量工具并强化“先想好再操作”约束，减少云端模型逐动作往返造成的“点一下、停一下”。Windows 与 Linux 共用主循环逻辑。
-
-### 一、新增 `desktop_batch` 批量工具
-
-- `src/lib/automation.js` 新增 `desktop_batch` 工具定义：一次调用可携带 1–8 个按顺序执行的低层动作（调用控件、填写、点击、移动、输入、按键、滚动、拖拽、等待）；新增 `normalizeDesktopBatchActions` 校验动作数量、工具名与参数，禁止嵌套观察、截图、启动、聚焦、列窗口或再次批量。
-- `src/main.js` 的 `executeAutomationTool` 支持递归执行 `desktop_batch` 内动作：整批连续执行，失败立即中止并回报已完成与失败项；整批结束后只做一次统一观察，不再每个动作单独截图等待。
-- 批量动作纳入重复动作检测签名，并将 `desktop_batch` 设为当前批次边界工具。
-
-### 二、强化“先想好再操作”提示词
-
-- `src/main.js` 系统提示词与每次观察消息补充约束：每次行动前先在内部规划 2–4 步，把不依赖中途新画面的连续动作一次性放进 `desktop_batch`（推荐 2–8 个），只有需要查看新窗口、菜单或操作结果时才单独观察。
-- 提示模型优先使用 `desktop_batch`，不要每个 `desktop_click` / `desktop_type` / `desktop_key` 都停下来等待新截图；任务完成后直接汇报，减少多余反问。
-
-### 三、测试
-
-- `tests/desktop-hardening.test.js` 增加 `desktop_batch` 工具定义与动作校验断言。
-- `tests/e2e.js` 增加批量操作场景，验证 `desktop_batch` 一次执行多个动作、整批只观察一次、坐标换算与步骤状态记录；`npm test` 全部通过，`E2E_ONLY=automation node tests/e2e.js` 51 项通过。
-
----
-
-## 1.3.16
-
-版本号升至 **1.3.16**。本次按 QwenDive 的控制链思路优化桌面操控响应速度与防重复盲点，不改动桌面自动化工具接口，Windows 与 Linux 共用主循环逻辑同步生效。
-
-### 一、加快鼠标动作
-
-- `src/lib/NaviNative.cs` 重编 `NaviNative.dll`：平滑移动改为 34–110ms、5–12 步缓出曲线，点击、双击、拖拽、滚动和组合键的按压力度与间隔缩短；拖拽默认时长由 520ms 降到 360ms。
-- `src/lib/automation-helper.ps1` 的 `Focus-TargetWindow` 在目标窗口已处于前台时直接返回，不再重复聚焦等待；最小化窗口恢复等待由 250ms 降到 150ms。
-- `src/lib/automation.js` 同步拖拽时长默认值。
-
-### 二、减少每步等待
-
-- `src/main.js` 桌面动作批次结束后的固定等待由 520ms 降到 220ms，启动动作等待由 1100ms 降到 900ms；本批已包含 `desktop_observe` 或 `desktop_screenshot` 结果时不再额外等待。
-
-### 三、加快 UIA 观察与防重复盲点
-
-- `src/lib/automation-helper.ps1` 的 `Get-UiaWindowElement` 优先用 `AutomationElement.FromHandle` 直接获取目标窗口控件树，失败再回退原有查找。
-- `src/main.js` 记录最近一次桌面改写动作签名和观察指纹（窗口、控件列表与截图哈希）；连续执行相同动作且界面无变化时，在观察消息中提示模型改用 `element_id` 语义控件、快捷键或重新观察，避免重复盲点。
-- 系统提示词补充多步任务的内部阶段核对、禁止在批内插入 `desktop_move`、重复无效时立即换策略以及完成后直接汇报，减少多余往返。
-
-### 四、测试
-
-- `npm test` 全部通过；`E2E_ONLY=automation node tests/e2e.js` 44 项通过；Windows 自动化 helper 已实际运行 `ping` / `windows` / `observe` 冒烟验证，`NaviNative.dll` 已重新编译并验证可加载。
+- `tests/platform-linux.test.js` 增加混合缩放、负原点、`xrandr` 解析、import 2x 元数据、裁剪回算与自身窗口过滤测试；`tests/desktop-hardening.test.js` 增加 `desktop_batch` 工具定义、动作校验与新错误码映射测试；`tests/e2e.js` 增加批量操作与 `verified=false` 中止 batch 的场景。
+- 使用 `mouse_test.py` 临时修正副本（仅修正原脚本单击绿色圆靶命中后未计数的问题，原文件未改）实测 125% 缩放：窗口截图尺寸为 995×804，截图靶心坐标映射到屏幕与实际位置一致；综合测试 11 个目标全部命中（单击 5、双击 2、拖拽 2、右键 2），失误 0 次，命中率 100.0%，用时 35.51s。
+- `npm test` 全部通过；`E2E_ONLY=automation node tests/e2e.js` 55 项通过；Windows 自动化 helper 已实际运行 `ping` / `windows` / `observe` 冒烟验证，`NaviNative.dll` 已重新编译并验证可加载；已生成 `release/windows/Navi-1.3.19-win32-x64.zip` 并覆盖安装本机 Navi。
 
 ---
 
