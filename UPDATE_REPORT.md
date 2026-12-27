@@ -2,6 +2,32 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.16
+
+版本号升至 **1.3.16**。本次按 QwenDive 的控制链思路优化桌面操控响应速度与防重复盲点，不改动桌面自动化工具接口，Windows 与 Linux 共用主循环逻辑同步生效。
+
+### 一、加快鼠标动作
+
+- `src/lib/NaviNative.cs` 重编 `NaviNative.dll`：平滑移动改为 34–110ms、5–12 步缓出曲线，点击、双击、拖拽、滚动和组合键的按压力度与间隔缩短；拖拽默认时长由 520ms 降到 360ms。
+- `src/lib/automation-helper.ps1` 的 `Focus-TargetWindow` 在目标窗口已处于前台时直接返回，不再重复聚焦等待；最小化窗口恢复等待由 250ms 降到 150ms。
+- `src/lib/automation.js` 同步拖拽时长默认值。
+
+### 二、减少每步等待
+
+- `src/main.js` 桌面动作批次结束后的固定等待由 520ms 降到 220ms，启动动作等待由 1100ms 降到 900ms；本批已包含 `desktop_observe` 或 `desktop_screenshot` 结果时不再额外等待。
+
+### 三、加快 UIA 观察与防重复盲点
+
+- `src/lib/automation-helper.ps1` 的 `Get-UiaWindowElement` 优先用 `AutomationElement.FromHandle` 直接获取目标窗口控件树，失败再回退原有查找。
+- `src/main.js` 记录最近一次桌面改写动作签名和观察指纹（窗口、控件列表与截图哈希）；连续执行相同动作且界面无变化时，在观察消息中提示模型改用 `element_id` 语义控件、快捷键或重新观察，避免重复盲点。
+- 系统提示词补充多步任务的内部阶段核对、禁止在批内插入 `desktop_move`、重复无效时立即换策略以及完成后直接汇报，减少多余往返。
+
+### 四、测试
+
+- `npm test` 全部通过；`E2E_ONLY=automation node tests/e2e.js` 44 项通过；Windows 自动化 helper 已实际运行 `ping` / `windows` / `observe` 冒烟验证，`NaviNative.dll` 已重新编译并验证可加载。
+
+---
+
 ## 1.3.14
 
 版本号升至 **1.3.14**。本次修复网页反代改为系统浏览器登录后失效的 DeepSeek 客户端版本捕获，并同步残留的旧登录文案与说明。

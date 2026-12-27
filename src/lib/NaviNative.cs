@@ -174,7 +174,7 @@ public static class NaviInput {
     return hwnd != 0 && IsWindow(new IntPtr(hwnd));
   }
 
-  // 从当前光标位置平滑移动到目标：先快后慢的缓出曲线，最后一步精确定位，减少瞬移带来的失准和顿挫。
+  // 从当前光标位置平滑移动到目标：短程快速缓出曲线，最后一步精确定位；兼顾连续感与操作速度。
   static bool MoveCursorSmooth(int x, int y, int durationMs) {
     POINT cur;
     if (!GetCursorPos(out cur)) return SetCursorPos(x, y);
@@ -183,12 +183,12 @@ public static class NaviInput {
     double dist = Math.Sqrt((double)dx * dx + (double)dy * dy);
     if (dist < 2.0) return SetCursorPos(x, y);
     int dur = durationMs;
-    if (dur <= 0) dur = (int)Math.Round(90.0 + Math.Min(dist, 1600.0) * 0.09);
-    if (dur < 70) dur = 70;
-    if (dur > 300) dur = 300;
-    int steps = (int)Math.Round(dur / 14.0);
-    if (steps < 6) steps = 6;
-    if (steps > 20) steps = 20;
+    if (dur <= 0) dur = (int)Math.Round(34.0 + Math.Min(dist, 1600.0) * 0.045);
+    if (dur < 34) dur = 34;
+    if (dur > 110) dur = 110;
+    int steps = (int)Math.Round(dur / 9.0);
+    if (steps < 5) steps = 5;
+    if (steps > 12) steps = 12;
     Stopwatch sw = Stopwatch.StartNew();
     for (int i = 1; i <= steps; i++) {
       double t = (double)i / steps;
@@ -228,7 +228,7 @@ public static class NaviInput {
 
   public static string Click(int x, int y, string button, int clicks) {
     if (!MoveCursorSmooth(x, y, 0)) return "set_cursor_failed";
-    Thread.Sleep(50);
+    Thread.Sleep(27);
     uint down = 0x0002, up = 0x0004;
     if (button == "right") { down = 0x0008; up = 0x0010; }
     else if (button == "middle") { down = 0x0020; up = 0x0040; }
@@ -236,9 +236,9 @@ public static class NaviInput {
     if (clicks > 3) clicks = 3;
     for (int i = 0; i < clicks; i++) {
       mouse_event(down, 0, 0, 0, UIntPtr.Zero);
-      Thread.Sleep(28);
+      Thread.Sleep(18);
       mouse_event(up, 0, 0, 0, UIntPtr.Zero);
-      if (i + 1 < clicks) Thread.Sleep(75);
+      if (i + 1 < clicks) Thread.Sleep(55);
     }
     return "";
   }
@@ -249,29 +249,29 @@ public static class NaviInput {
 
   public static string Drag(int x1, int y1, int x2, int y2, int durationMs) {
     if (!MoveCursorSmooth(x1, y1, 0)) return "set_cursor_failed";
-    Thread.Sleep(55);
+    Thread.Sleep(30);
     mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-    Thread.Sleep(75);
+    Thread.Sleep(45);
     if (durationMs < 150) durationMs = 150;
     if (durationMs > 3000) durationMs = 3000;
     MoveAcross(x1, y1, x2, y2, durationMs);
-    Thread.Sleep(85);
+    Thread.Sleep(45);
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
-    Thread.Sleep(30);
+    Thread.Sleep(20);
     return "";
   }
 
   public static string Scroll(int x, int y, int delta) {
     if (!MoveCursorSmooth(x, y, 0)) return "set_cursor_failed";
-    Thread.Sleep(30);
+    Thread.Sleep(16);
     int remaining = delta;
     int guard = 0;
     while (remaining != 0 && guard < 60) {
-      int step = remaining > 0 ? Math.Min(120, remaining) : Math.Max(-120, remaining);
+      int step = remaining > 0 ? Math.Min(140, remaining) : Math.Max(-140, remaining);
       mouse_event(0x0800, 0, 0, step, UIntPtr.Zero);
       remaining -= step;
       guard++;
-      Thread.Sleep(25);
+      Thread.Sleep(15);
     }
     return "";
   }
@@ -361,7 +361,7 @@ public static class NaviInput {
     List<INPUT> up = new List<INPUT>();
     foreach (ushort vk in vks) { down.Add(KeyInput(vk, 0, 0)); up.Insert(0, KeyInput(vk, 0, 0x0002)); }
     Send(down.ToArray());
-    Thread.Sleep(30);
+    Thread.Sleep(20);
     Send(up.ToArray());
     return "";
   }
@@ -381,6 +381,11 @@ public static class NaviInput {
     SetForegroundWindow(h);
     if (targetThread != 0) AttachThreadInput(curThread, targetThread, false);
     if (fgThread != 0) AttachThreadInput(curThread, fgThread, false);
+  }
+
+  public static long ForegroundHandle() {
+    IntPtr h = GetForegroundWindow();
+    return h == IntPtr.Zero ? 0 : h.ToInt64();
   }
 
   public static string ForegroundTitle() {

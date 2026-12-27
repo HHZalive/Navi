@@ -8,6 +8,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const {
@@ -123,7 +124,10 @@ let lastAutomationExecutor = null;
 const MAX_AUTOMATION_STEPS = 60;
 const MAX_TOOL_CALLS = 240;
 const MAX_DESKTOP_ACTIONS_PER_BATCH = 8;
+const DESKTOP_POST_ACTION_SETTLE_MS = 220;
+const DESKTOP_POST_LAUNCH_SETTLE_MS = 900;
 const DESKTOP_BATCH_BOUNDARY_TOOLS = new Set(['desktop_observe', 'desktop_screenshot', 'desktop_windows', 'desktop_launch', 'desktop_focus']);
+const DESKTOP_MUTATING_TOOLS = new Set(['desktop_invoke', 'desktop_set_value', 'desktop_click', 'desktop_move', 'desktop_type', 'desktop_key', 'desktop_scroll', 'desktop_drag']);
 const REPLY_DISCIPLINE = '回复约束（每轮生效）：直接回答或直接执行，说完即止。无论对话已经进行多少轮，都不得在结尾追加“要我把这些答案填入当前页面吗？”“需要我……吗？”“要我帮你……吗？”“要我继续吗？”等反问、客套或下一步提议。用户已明确要求填写、点击、打开或操作时，直接调用工具完成，不先询问是否执行；只有付款、删除重要数据、发送重要消息等不可逆操作才在操作前确认。';
 const pendingWebImages = { gpt: [], gemini: [] };
 
@@ -906,7 +910,8 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
   }
   if (computerControlEnabled) {
     lines.push('本轮已启用桌面自动化工具（desktop_launch / desktop_observe / desktop_invoke / desktop_set_value / desktop_type / desktop_key / desktop_focus / desktop_wait / desktop_click / desktop_scroll / desktop_drag / desktop_windows / desktop_screenshot）、web_search 以及 navi_send_image。用户让你点击按钮、填写表单、操作其他软件或打开东西时，请直接调用这些工具，不要只给步骤。');
-    lines.push('桌面动作支持连续批处理：同一轮回复可以按顺序发起多个 desktop_* 调用（最多 8 个），例如 desktop_set_value → desktop_set_value → desktop_invoke，或 desktop_click → desktop_type → desktop_key；客户端会连续执行，整批结束后才统一截图观察，不要在每个动作之间等待截图。只把确定连续、不依赖中途新画面的动作放在同一批；需要看新窗口、菜单、对话框或操作结果时，单独调用 desktop_observe（或利用整批结束后的自动观察）拿到新画面再决定下一步。desktop_observe / desktop_screenshot / desktop_windows / desktop_launch / desktop_focus 会结束当前批次，同批其后的调用会被跳过；某个动作失败后，本批其余桌面动作也会跳过。');
+    lines.push('桌面动作支持连续批处理：同一轮回复可以按顺序发起多个 desktop_* 调用（最多 8 个），例如 desktop_set_value → desktop_set_value → desktop_invoke，或 desktop_click → desktop_type → desktop_key；客户端会连续执行，整批结束后才统一截图观察，不要在每个动作之间等待截图或调用 desktop_move。只把确定连续、不依赖中途新画面的动作放在同一批；需要看新窗口、菜单、对话框或操作结果时，单独调用 desktop_observe（或利用整批结束后的自动观察）拿到新画面再决定下一步。desktop_observe / desktop_screenshot / desktop_windows / desktop_launch / desktop_focus 会结束当前批次，同批其后的调用会被跳过；某个动作失败后，本批其余桌面动作也会跳过。');
+    lines.push('多步任务先在内部列出 2–4 个简短阶段（不要输出给用户），每批动作后核对当前阶段是否完成、下一步是什么；如果系统提示“连续执行相同桌面动作后界面没有变化”，立即换策略（改用最新 element_id 语义控件、快捷键或重新 desktop_observe），不要继续盲点同一位置。任务完成后直接简洁汇报，不要在正文里反问用户是否继续或是否填入页面。');
     lines.push('查询天气、汇率、新闻、比分等可在线查到的实时信息时，优先调用 web_search（天气查询可直接传城市名），依据结果直接回答，不要为查这类信息打开浏览器或操控桌面；结果不完整或查不到时只说明缺少的范围，不做额外解释。');
     lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 navi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
     lines.push('如果本轮没有附带 [当前屏幕上下文]，用户问“当前屏幕/桌面上有什么/看看我的屏幕/多个显示器显示什么”，或需要查看当前界面/页面/窗口才能回答时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图再回答；如果本轮已附带 [当前屏幕上下文]，直接依据已附带的截图回答。不要凭 desktop_windows 列表里随便一个后台窗口就认定用户正看着它，也不要声称只能看到某个小窗口。');
@@ -1763,6 +1768,31 @@ function buildToolFailureObservation(step, obs) {
   return `第 ${step} 步操作后的窗口观察失败：${reason}。请不要在未确认界面的情况下盲目点击；可以调用 desktop_observe 重试，或调用 desktop_windows 查看当前窗口，仍失败时直接向用户说明目前的进展。`;
 }
 
+function desktopMutationSignature(toolCalls) {
+  return (Array.isArray(toolCalls) ? toolCalls : [])
+    .filter((tc) => tc && tc.function && DESKTOP_MUTATING_TOOLS.has(tc.function.name))
+    .map((tc) => `${tc.function.name}:${tc.function.arguments || '{}'}`)
+    .join('|');
+}
+
+function observationFingerprint(obs) {
+  if (!obs || !obs.meta) return '';
+  const w = obs.window || obs.meta.window || {};
+  const elements = Array.isArray(obs.elements) ? obs.elements : (Array.isArray(obs.meta.elements) ? obs.meta.elements : []);
+  const elementSig = elements.map((e) => [
+    e && e.id, e && e.type, e && e.name, e && e.value, e && e.enabled, e && e.focused,
+  ].join('\u0001')).join('\u0002');
+  const img = obs.image && obs.image.dataUrl
+    ? crypto.createHash('sha1').update(obs.image.dataUrl).digest('hex')
+    : '';
+  return [w.id, w.title, w.isDialog ? 1 : 0, obs.fullScreen ? 'full' : 'win', elementSig, img].join('|');
+}
+
+function buildRepeatActionWarning(repeatCount) {
+  const attempts = Math.min(repeatCount + 1, 9);
+  return `\n[系统提示：连续第 ${attempts} 次执行相同桌面动作后界面没有变化，动作可能未生效或目标已移动。不要重复同一动作；请先用最新观察中的 element_id 改走语义控件或快捷键，或重新 desktop_observe 后换一个目标/方案。]`;
+}
+
 async function runApiTurn(job, messages, imageCount = 0) {
   const cfg = store.getConfig();
   const p = cfg.providers[job.providerId];
@@ -1783,6 +1813,9 @@ async function runApiTurn(job, messages, imageCount = 0) {
   job.narration = '';
   job.toolLog = [];
   let step = 0;
+  let lastDesktopMutationSig = '';
+  let lastDesktopObservationFp = '';
+  let desktopRepeatCount = 0;
 
   let loopMessages = cloneMessages(messages);
   const localOptions = PROVIDER_MAP[job.providerId] && PROVIDER_MAP[job.providerId].kind === 'local'
@@ -1951,7 +1984,10 @@ async function runApiTurn(job, messages, imageCount = 0) {
           }
         }
         if (hadDesktopTool) {
-          await waitAbortable(job, hadLaunch ? 1100 : 520);
+          const hasPreCaptured = Boolean(batchState.obs || batchState.fullShot);
+          if (!hasPreCaptured) {
+            await waitAbortable(job, hadLaunch ? DESKTOP_POST_LAUNCH_SETTLE_MS : DESKTOP_POST_ACTION_SETTLE_MS);
+          }
           obs = batchState.fullShot
             ? buildFullScreenObservation(batchState.fullShot)
             : await captureAutomationObservation(executor, batchState.obs);
@@ -1964,7 +2000,19 @@ async function runApiTurn(job, messages, imageCount = 0) {
       if (hadDesktopTool) {
         if (obs && obs.meta) {
           lastShotMeta = obs.meta;
-          const obsText = obs.fullScreen ? buildFullScreenObservationText(step, obs) : buildObservationText(step, obs);
+          const mutationSig = desktopMutationSignature(toolCalls);
+          const fp = observationFingerprint(obs);
+          let repeatWarning = '';
+          if (mutationSig && lastDesktopMutationSig && mutationSig === lastDesktopMutationSig
+            && fp && fp === lastDesktopObservationFp) {
+            desktopRepeatCount += 1;
+            repeatWarning = buildRepeatActionWarning(desktopRepeatCount);
+          } else if (mutationSig) {
+            desktopRepeatCount = 0;
+          }
+          if (mutationSig) lastDesktopMutationSig = mutationSig;
+          if (fp) lastDesktopObservationFp = fp;
+          const obsText = (obs.fullScreen ? buildFullScreenObservationText(step, obs) : buildObservationText(step, obs)) + repeatWarning;
           const obsImages = Array.isArray(obs.images) && obs.images.length
             ? obs.images
             : (obs.image && obs.image.dataUrl ? [obs.image] : []);

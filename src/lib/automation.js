@@ -692,7 +692,7 @@ class AutomationExecutor {
       const toX = toInt(args.to_x);
       const toY = toInt(args.to_y);
       if (![fromX, fromY, toX, toY].every(Number.isFinite)) return error('拖拽坐标必须是整数。');
-      return { payload: { cmd: 'drag', fromX, fromY, toX, toY, durationMs: 520 } };
+      return { payload: { cmd: 'drag', fromX, fromY, toX, toY, durationMs: 360 } };
     }
     if (name === 'desktop_launch') {
       const target = String(args.target || '').trim();

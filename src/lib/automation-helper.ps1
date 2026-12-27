@@ -97,6 +97,10 @@ function Resolve-Window($hwndRaw, $titleRaw, [bool]$preferDialog) {
 
 function Get-UiaWindowElement([long]$hwnd) {
   if ($hwnd -eq 0) { return $null }
+  try {
+    $direct = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$hwnd)
+    if ($null -ne $direct) { return $direct }
+  } catch {}
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $hwndCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$hwnd)
   $win = [NaviInput]::FindWindowById($hwnd)
@@ -255,7 +259,7 @@ function Observe-Window($hwndRaw, $titleRaw) {
   if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
   if ([bool]$w.Minimized) {
     [NaviInput]::RestoreWindow([long]$w.Handle)
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds 150
     $w = [NaviInput]::FindWindowById([long]$w.Handle)
     if ($null -eq $w) { return @{ ok = $false; error = 'window_not_found' } }
   }
@@ -343,8 +347,9 @@ function Focus-TargetWindow([long]$hwnd) {
     }
   }
   if ($null -eq $w) { return $false }
+  if ([NaviInput]::ForegroundHandle() -eq $h) { return $true }
   [NaviInput]::FocusWindow([IntPtr]$h)
-  Start-Sleep -Milliseconds 60
+  Start-Sleep -Milliseconds 35
   return $true
 }
 
@@ -669,7 +674,7 @@ while ($running) {
         $y1 = [int](Get-Arg $req 'fromY' 0)
         $x2 = [int](Get-Arg $req 'toX' 0)
         $y2 = [int](Get-Arg $req 'toY' 0)
-        $dur = [int](Get-Arg $req 'durationMs' 520)
+        $dur = [int](Get-Arg $req 'durationMs' 360)
         [void](Focus-TargetWindow ([long]$script:lastHwnd))
         $err = [NaviInput]::Drag($x1, $y1, $x2, $y2, $dur)
         if ($err) { $resp = @{ ok = $false; error = $err } } else { $resp = @{ ok = $true } }
