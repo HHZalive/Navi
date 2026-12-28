@@ -24,7 +24,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.3.19-win32-x64.zip` and extract it:
+Download `Navi-1.3.21-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -34,10 +34,10 @@ This version is not code-signed. If Windows SmartScreen appears on first launch,
 
 ### Linux
 
-Download `Navi-1.3.20-linux-x64.deb` (x86_64, X11 / XWayland):
+Download `Navi-1.3.21-linux-x64.deb` (x86_64, X11 / XWayland):
 
 ```bash
-sudo apt install ./Navi-1.3.20-linux-x64.deb
+sudo apt install ./Navi-1.3.21-linux-x64.deb
 ```
 
 Install all optional dependencies with `sudo apt install tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-jpn xdotool xclip x11-utils imagemagick`. See [docs/PLATFORM.md](docs/PLATFORM.md) for platform differences, dependency details, and uninstall instructions.

@@ -113,12 +113,19 @@ async function run() {
         windowId: obs && obs.window ? obs.window.id : 0,
         title: obs && obs.window ? obs.window.title : '',
         elements: obs && Array.isArray(obs.elements) ? obs.elements.length : -1,
+        targetMode: obs && obs.targetMode ? obs.targetMode : '',
+        numberedTargets: Boolean(obs && obs.numberedTargets),
+        sampleElements: obs && Array.isArray(obs.elements) ? obs.elements.slice(0, 3).map((e) => ({
+          id: e.id, label: e.numberedLabel, source: e.source,
+          clickPoint: e.clickPoint,
+        })) : [],
         shot: obs && obs.screenshot ? {
           width: obs.screenshot.width, height: obs.screenshot.height,
           screenX: obs.screenshot.screenX, screenY: obs.screenshot.screenY,
           windowX: obs.screenshot.windowX, windowY: obs.screenshot.windowY,
           exists: fs.existsSync(obs.screenshot.path),
           bytes: fs.existsSync(obs.screenshot.path) ? fs.statSync(obs.screenshot.path).size : 0,
+          rawExists: obs.screenshot.rawPath ? fs.existsSync(obs.screenshot.rawPath) : false,
         } : null,
       };
       const focus = await exec.invokeTool('desktop_focus', { window_id: mine.id });

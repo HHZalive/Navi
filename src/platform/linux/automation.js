@@ -14,9 +14,10 @@
  *   - 鼠标 / 键盘：xdotool；文字输入写入剪贴板后按目标窗口发送粘贴快捷键（普通应用 Ctrl+V，
  *     终端 Ctrl+Shift+V，xterm / urxvt 等 Shift+Insert），避免终端把 Ctrl+V 当作 quoted-insert，
  *     并绕开 IBus 输入法预编辑；无 xclip 时仅 ASCII 文本退回 xdotool type，非 ASCII 明确报错；剪贴板内容尝试恢复；
- *   - 语义控件（element_id / desktop_invoke / desktop_set_value）：当前 Linux 后端不提供 AT-SPI 语义树，
- *     observe 的 elements 为空数组，模型按既有提示改用窗口截图坐标 + 键盘完成操作；
- *     这些工具会返回明确的可操作提示，而不是静默失败。
+ *   - 语义控件（element_id / desktop_invoke / desktop_set_value）：当前 Linux 后端不接入 AT-SPI 语义树；
+ *     observe 会在窗口截图上用粉色 1–48 编号标出本地检测到的候选点击目标，并把“图上编号 → element_id”
+ *     映射写入 elements；模型用 desktop_click(element_id) 时本地换算为真实 X11 坐标；
+ *     每次 observe 递增编号代次，旧观察的编号立即失效；未标编号的目标仍按窗口截图坐标 + 键盘操作。
  *   - 所有外部命令都以参数数组直接 execFile，不经过 shell，不拼接模型给的字符串。
  */
 
@@ -24,8 +25,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const screen = require('./screen');
+const numbering = require('./numbering');
 
-const RESULT_KEEP = 1;
+const RESULT_KEEP = 4;
 const XDOTOOL_HINT = 'Linux 桌面自动化需要 xdotool / xprop / xclip。请先安装：sudo apt install xdotool xprop xclip（Fedora：sudo dnf install xdotool xprop xclip；Arch：sudo pacman -S xdotool xorg-xprop xclip）。';
 
 const MODIFIER_ALIASES = {
@@ -228,6 +230,7 @@ class LinuxAutomationExecutor {
     this._deps = null;
     this.boundWindowId = 0;
     this.lastForegroundId = 0;
+    this.numberingGeneration = 0;
   }
 
   get resultDir() { return path.join(this.dataDir, 'automation'); }
@@ -320,6 +323,7 @@ class LinuxAutomationExecutor {
     this.lastObservation = null;
     this.boundWindowId = 0;
     this.lastForegroundId = win ? Number(win.id) : 0;
+    this.numberingGeneration += 1;
     this._pruneOldShots(shotPath);
     const nr = win && win.nativeRect ? win.nativeRect : null;
     return {
@@ -379,6 +383,10 @@ class LinuxAutomationExecutor {
   async observe(options = {}) {
     await this._requireXdotool();
     this._ensureResultDir();
+    // 每次观察立即作废上次编号：先清空 lastObservation，再递增代次。
+    this.lastObservation = null;
+    const generation = this.numberingGeneration + 1;
+    this.numberingGeneration = generation;
     let windows = await screen.listX11Windows();
     let target = this._pickWindow(windows, options);
 
@@ -422,6 +430,8 @@ class LinuxAutomationExecutor {
         height: cap.height,
         screenX: cap.virtualX,
         screenY: cap.virtualY,
+        nativeScaleX: 1,
+        nativeScaleY: 1,
         windowX: target.bounds.x,
         windowY: target.bounds.y,
         windowWidth: target.bounds.width,
@@ -430,6 +440,21 @@ class LinuxAutomationExecutor {
       };
     } else {
       try { fs.unlinkSync(fullPath); } catch (_) { /* ignore */ }
+    }
+    shotMeta.rawPath = shotMeta.path;
+
+    // 在截图上标注本地候选目标编号；失败时退回无编号截图，不阻断观察。
+    let elements = [];
+    let numberedTargets = false;
+    try {
+      const annotated = this._numberShot(shotMeta, generation);
+      if (annotated) {
+        shotMeta = annotated.shotMeta;
+        elements = annotated.elements;
+        numberedTargets = elements.length > 0;
+      }
+    } catch (err) {
+      this.logError('automation:numbering', err);
     }
 
     const win = {
@@ -444,12 +469,81 @@ class LinuxAutomationExecutor {
       minimized: Boolean(target.minimized),
       foreground: Boolean(target.foreground),
     };
-    const obs = { ok: true, window: win, screenshot: shotMeta, elements: [] };
+    const obs = {
+      ok: true,
+      window: win,
+      screenshot: shotMeta,
+      elements,
+      targetMode: 'numbered',
+      numberedTargets,
+      numberingFrame: generation,
+    };
     this.lastObservation = obs;
     this.boundWindowId = Number(target.id);
     this.lastForegroundId = Number(target.id);
     this._pruneOldShots(shotMeta.path);
     return obs;
+  }
+
+  _numberShot(shotMeta, generation) {
+    let electron = null;
+    try { electron = require('electron'); } catch (_) { electron = null; }
+    if (!electron || !electron.nativeImage) return null;
+    const srcPath = shotMeta && shotMeta.path;
+    if (!srcPath || !fs.existsSync(srcPath)) return null;
+    const img = electron.nativeImage.createFromPath(srcPath);
+    if (!img || img.isEmpty()) return null;
+    const size = img.getSize();
+    if (!(size.width > 0) || !(size.height > 0)) return null;
+    const pixels = img.toBitmap({ scaleFactor: 1 });
+    if (!pixels || pixels.length !== size.width * size.height * 4) return null;
+    const labelScale = size.width > 2400 ? 2 : 1;
+    const targets = numbering.tagTargets(pixels, size.width, size.height, {
+      maxTargets: numbering.MAX_TARGETS,
+      labelScale,
+    });
+    if (!targets.length) return null;
+    const annotatedPath = path.join(this.resultDir, `observe-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.png`);
+    const annotated = electron.nativeImage.createFromBitmap(pixels, { width: size.width, height: size.height });
+    fs.writeFileSync(annotatedPath, annotated.toPNG());
+    const elements = numbering.buildNumberedElements(targets, {
+      generation,
+      screenX: Number(shotMeta.screenX) || 0,
+      screenY: Number(shotMeta.screenY) || 0,
+      scaleX: Number(shotMeta.nativeScaleX) > 0 ? Number(shotMeta.nativeScaleX) : 1,
+      scaleY: Number(shotMeta.nativeScaleY) > 0 ? Number(shotMeta.nativeScaleY) : 1,
+    });
+    if (!elements.length) {
+      try { fs.unlinkSync(annotatedPath); } catch (_) { /* ignore */ }
+      return null;
+    }
+    return {
+      shotMeta: {
+        ...shotMeta,
+        rawPath: srcPath,
+        path: annotatedPath,
+        width: size.width,
+        height: size.height,
+      },
+      elements,
+    };
+  }
+
+  _findNumberedTarget(elementId) {
+    const id = String(elementId == null ? '' : elementId).trim();
+    if (!id) return null;
+    const obs = this.lastObservation;
+    const elements = obs && Array.isArray(obs.elements) ? obs.elements : [];
+    return elements.find((e) => e && e.id === id && e.source === 'linux-numbering') || null;
+  }
+
+  _resolveNumberedPoint(elementId) {
+    const hit = this._findNumberedTarget(elementId);
+    if (!hit || !hit.clickPoint) return null;
+    const x = Number(hit.clickPoint.x);
+    const y = Number(hit.clickPoint.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { id: hit.id, label: hit.numberedLabel, x: Math.round(x), y: Math.round(y) };
   }
 
   async launch(target) {
@@ -498,6 +592,8 @@ class LinuxAutomationExecutor {
       this.lastForegroundId = Number(found.id);
       this.boundWindowId = 0;
     }
+    this.lastObservation = null;
+    this.numberingGeneration += 1;
     return { ok: true, window: found ? { id: found.id, title: found.title, process: found.process, bounds: found.bounds } : null, action: 'launch' };
   }
 
@@ -512,15 +608,17 @@ class LinuxAutomationExecutor {
     const w = after.find((x) => Number(x.id) === Number(target.id)) || target;
     this.boundWindowId = Number(target.id);
     this.lastForegroundId = Number(target.id);
+    this.lastObservation = null;
+    this.numberingGeneration += 1;
     return { ok: true, action: 'focus', window: { id: w.id, title: w.title, process: w.process, bounds: w.bounds } };
   }
 
   _elementError() {
-    return '当前 Linux 后端没有可用的语义控件列表（未接入 AT-SPI），无法通过 element_id 操作。请先 desktop_observe 查看窗口截图，再用 desktop_click / desktop_scroll / desktop_drag 的窗口截图坐标操作，文字输入用 desktop_type / desktop_key。';
+    return '当前 Linux 后端没有直接设值的 AT-SPI 语义控件；请用 desktop_click(element_id) 点击最新观察中的编号目标，再调用 desktop_type 输入文字（也可 desktop_type(text, element_id) 先聚焦编号目标再输入），或使用窗口截图坐标操作。';
   }
 
   _staleElementError(elementId) {
-    return `控件编号 ${elementId || '（空）'} 无效：本次窗口观察没有语义控件（Linux 后端不提供 element_id），请改用窗口截图坐标操作。`;
+    return `控件编号 ${elementId || '（空）'} 无效或已过期：Linux 的编号只在最近一次 desktop_observe 的结果中有效，画面刷新后请使用最新观察里的 element_id（截图上的数字不是 element_id）；也可以直接用窗口截图坐标操作。`;
   }
 
   _pointToNative(args) {
@@ -542,10 +640,16 @@ class LinuxAutomationExecutor {
 
   async click(args = {}) {
     await this._requireXdotool();
-    if (args.element_id) return { ok: false, error: this._staleElementError(args.element_id) };
-    const button = Object.prototype.hasOwnProperty.call(BUTTON_MAP, args.button) ? BUTTON_MAP[args.button] : 1;
-    const clicks = Math.min(3, Math.max(1, Math.round(Number(args.clicks) || 1)));
-    const pt = this._pointToNative(args);
+    let clickArgs = args || {};
+    if (clickArgs.element_id) {
+      const target = this._resolveNumberedPoint(clickArgs.element_id);
+      if (!target) return { ok: false, error: this._staleElementError(clickArgs.element_id) };
+      clickArgs = { ...clickArgs, x: target.x, y: target.y };
+      delete clickArgs.element_id;
+    }
+    const button = Object.prototype.hasOwnProperty.call(BUTTON_MAP, clickArgs.button) ? BUTTON_MAP[clickArgs.button] : 1;
+    const clicks = Math.min(3, Math.max(1, Math.round(Number(clickArgs.clicks) || 1)));
+    const pt = this._pointToNative(clickArgs);
     if (!pt) return { ok: false, error: '点击坐标无效：x / y 必须是数字。' };
     if (this.boundWindowId) {
       const fr = await this._ensureBoundFocus();
@@ -572,8 +676,14 @@ class LinuxAutomationExecutor {
 
   async move(args = {}) {
     await this._requireXdotool();
-    if (args.element_id) return { ok: false, error: this._staleElementError(args.element_id) };
-    const pt = this._pointToNative(args);
+    let moveArgs = args || {};
+    if (moveArgs.element_id) {
+      const target = this._resolveNumberedPoint(moveArgs.element_id);
+      if (!target) return { ok: false, error: this._staleElementError(moveArgs.element_id) };
+      moveArgs = { ...moveArgs, x: target.x, y: target.y };
+      delete moveArgs.element_id;
+    }
+    const pt = this._pointToNative(moveArgs);
     if (!pt) return { ok: false, error: '移动坐标无效：x / y 必须是数字。' };
     const from = await getPointerPosition();
     const mv = await movePointerSmooth(from, pt);
@@ -583,11 +693,17 @@ class LinuxAutomationExecutor {
 
   async scroll(args = {}) {
     await this._requireXdotool();
-    if (args.element_id) return { ok: false, error: this._staleElementError(args.element_id) };
-    const pt = this._pointToNative(args);
+    let scrollArgs = args || {};
+    if (scrollArgs.element_id) {
+      const target = this._resolveNumberedPoint(scrollArgs.element_id);
+      if (!target) return { ok: false, error: this._staleElementError(scrollArgs.element_id) };
+      scrollArgs = { ...scrollArgs, x: target.x, y: target.y };
+      delete scrollArgs.element_id;
+    }
+    const pt = this._pointToNative(scrollArgs);
     if (!pt) return { ok: false, error: '滚动坐标无效：x / y 必须是数字。' };
-    const amount = Math.min(12, Math.max(1, Math.round(Number(args.amount) || 3)));
-    const button = args.direction === 'up' ? 4 : 5;
+    const amount = Math.min(12, Math.max(1, Math.round(Number(scrollArgs.amount) || 3)));
+    const button = scrollArgs.direction === 'up' ? 4 : 5;
     if (this.boundWindowId) {
       const fr = await this._ensureBoundFocus();
       if (!fr.ok) return { ok: false, error: fr.error };
@@ -691,8 +807,15 @@ class LinuxAutomationExecutor {
   async type(args = {}) {
     const text = args.text == null ? '' : String(args.text);
     if (!text) return { ok: false, error: 'text 不能为空。' };
-    if (args.element_id) {
-      return { ok: false, error: 'Linux 后端不支持通过 element_id 输入文字（没有语义控件）；请先用 desktop_click 点击输入框坐标，再调用 desktop_type 只传 text。' };
+    let typeArgs = args || {};
+    if (typeArgs.element_id) {
+      const target = this._resolveNumberedPoint(typeArgs.element_id);
+      if (!target) return { ok: false, error: this._staleElementError(typeArgs.element_id) };
+      const ck = await this.click({ element_id: typeArgs.element_id });
+      if (!ck.ok) return ck;
+      await sleep(70);
+      typeArgs = { ...typeArgs };
+      delete typeArgs.element_id;
     }
     const deps = await this._requireXdotool();
     const targetId = this.boundWindowId || this.lastForegroundId;
@@ -742,7 +865,11 @@ class LinuxAutomationExecutor {
   async invoke(args = {}) {
     await this._requireXdotool();
     if (!args.element_id) return { ok: false, error: 'element_id 不能为空。' };
-    return { ok: false, error: this._staleElementError(args.element_id) };
+    const target = this._resolveNumberedPoint(args.element_id);
+    if (!target) return { ok: false, error: this._staleElementError(args.element_id) };
+    const res = await this.click({ element_id: args.element_id });
+    if (res && res.ok) return { ...res, action: 'click', numbered: true };
+    return res || { ok: false, error: this._staleElementError(args.element_id) };
   }
 
   async setValue() {

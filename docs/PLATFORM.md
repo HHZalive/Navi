@@ -39,7 +39,7 @@ Linux 版与 Windows 版共用界面、AI 来源、权限与对话功能，系�
 | 系统代理 | 读取 GNOME `gsettings` 手动代理（https 优先，回退 http） | Windows 读取系统（IE）代理 |
 | 读屏 | `desktopCapturer` 逐屏拼合整桌面截图，`xdotool` + `xprop` 读取活动窗口；不读取网页正文 | Windows 额外提供页面 / 窗口文字层，Linux 只发送截图 |
 | OCR | 调用系统 Tesseract，使用 `chi_sim`、`eng`、`jpn` 中已安装的语言包 | Windows 使用系统自带 OCR |
-| 桌面自动化 | `xdotool` 鼠标键盘、`xclip` 剪贴板粘贴（支持中文与多行）；首版无 AT-SPI 语义控件，按窗口截图坐标操作 | Windows 用 UI Automation 读取语义控件并优先调用 |
+| 桌面自动化 | `xdotool` 鼠标键盘、`xclip` 剪贴板粘贴（支持中文与多行）；无 AT-SPI 语义树，`desktop_observe` 在窗口截图上用粉色 1–48 编号标出本地候选目标，按编号映射真实坐标点击，重新观察后旧编号失效；未编号目标按窗口截图坐标操作 | Windows 用 UI Automation 读取语义控件并优先调用 |
 | 网页账号外部登录 | 本机 Chrome / Chromium / Edge / Brave，或 `NAVI_EXTERNAL_BROWSER` 指定可执行文件 | Windows 为 Chrome / Edge |
 | 原生 Wayland | 仅降级支持：没有 XWayland 时窗口允许缩放；截图、活动窗口读取、全局快捷键、托盘与自动化可能不可用 | 建议在登录界面选择 X11 / Xorg 会话或 XWayland 运行 |
 
@@ -47,7 +47,7 @@ Linux 版与 Windows 版共用界面、AI 来源、权限与对话功能，系�
 
 - Linux 版仅支持 X11 / XWayland 会话；原生 Wayland（没有 XWayland）下窗口只做缩放降级，截图、活动窗口读取、全局快捷键、托盘与桌面自动化可能不可用。
 - Linux 托盘依赖桌面环境的 StatusNotifierWatcher 支持（如 KDE；GNOME 默认不显示托盘图标），没有托盘时关闭按钮直接退出。
-- Linux 桌面自动化首版不接入 AT-SPI 语义树，按窗口截图坐标与键盘操作；画面文字依赖模型读图或系统 Tesseract（需另装 `jpn` 等语言包）。
+- Linux 桌面自动化不接入 AT-SPI 语义树：每次 `desktop_observe` 会用粉色 1–48 编号在窗口截图上标出本地检测到的候选点击目标，并在观察文字里给出“图上编号 → element_id”对照；模型传入 `element_id` 后由本地换算成真实 X11 坐标，重新观察或切换窗口后旧编号立即失效。未标编号的目标仍按窗口截图坐标与键盘操作；画面文字依赖模型读图或系统 Tesseract（需另装 `jpn` 等语言包）。
 - Linux 多显示器混合缩放（各屏 DPI 不同）与真实 GNOME / KDE 桌面环境尚未实机验收。
 
 ## Android

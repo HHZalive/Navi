@@ -159,8 +159,15 @@ function phasePlatform() {
       check(w.ok && w.count >= 1, `desktop_windows 成功（${w.count} 个窗口）`);
       check(w.foundSmokeWindow, '窗口列表里找到测试窗口「Navi Smoke Window」');
       const obs = s.observe || {};
-      check(obs.ok && obs.shot && obs.shot.exists && obs.shot.width > 0 && obs.shot.height > 0, `desktop_observe 裁剪窗口截图成功（${obs.shot ? obs.shot.width + '×' + obs.shot.height : '无'}，元素数 ${obs.elements}）`);
-      check(obs.elements === 0, 'Linux observe 的 elements 为空数组（无 AT-SPI 语义树，符合设计）');
+      check(obs.ok && obs.shot && obs.shot.exists && obs.shot.width > 0 && obs.shot.height > 0, `desktop_observe 裁剪窗口截图成功（${obs.shot ? obs.shot.width + '×' + obs.shot.height : '无'}，编号目标数 ${obs.elements}）`);
+      check(obs.targetMode === 'numbered' && Number.isInteger(obs.elements) && obs.elements >= 0 && obs.elements <= 48, 'Linux observe 使用截图编号目标模式（0–48 个编号，不再假设 elements 为空）');
+      if (obs.elements > 0) {
+        const sampleOk = Array.isArray(obs.sampleElements) && obs.sampleElements.length > 0
+          && obs.sampleElements.every((e) => /^n\d+-\d+$/.test(e.id || '') && e.source === 'linux-numbering'
+            && e.clickPoint && Number.isFinite(e.clickPoint.x) && Number.isFinite(e.clickPoint.y));
+        check(sampleOk, '编号目标包含带代次的 element_id 与映射后的真实点击坐标');
+        check(obs.shot && obs.shot.rawExists, '编号截图同时保留未标注的原始截图供本地画面核验');
+      }
       check(s.focus && s.focus.ok, 'desktop_focus 成功');
       const full = s.fullScreenshot || {};
       check(full.ok && full.exists && full.bytes > 1000, `desktop_screenshot 成功（${full.width}×${full.height}，方式 ${full.method}）`);

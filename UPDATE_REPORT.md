@@ -2,6 +2,33 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.21
+
+版本号升至 **1.3.21**。本次为桌面端增加动作后的本地变化核验提示，并为 Linux 端增加窗口截图小目标编号（1–48）定位；编号标注思路参考 Open Skydive（https://github.com/Valen-Team/open-skydive）。
+
+### 一、本地结果核验提示
+
+- 新增 `src/lib/observation-diff.js`：比较动作前后的观察，识别目标窗口/对话框/标题/焦点变化、控件新增/消失、控件值/焦点/可用状态变化、画面尺寸变化与截图像素采样变化。
+- `src/main.js` 在每次桌面动作批次后的观察文本末尾附加 `[本地变化核验]`：检测到变化时只作为线索，不判定操作成功，并提示确认符合预期后直接继续或汇报，不要仅为复查重复调用 `desktop_observe`；未检测到变化时提示动作可能未生效、点偏、被遮挡或界面尚未刷新，不要重复同一动作，应换策略或必要时重新观察；无法比较时如实说明。
+- 重复动作检测的观察指纹改用窗口/控件语义与未标注截图的采样（忽略会重新编号的 `element_id`）；Linux 截图编号叠加层不参与控件状态判断。原始未标注截图保留给本地画面核验。
+- 观察消息与系统提示词补充本地核验的用途和边界。
+
+### 二、Linux 截图编号目标
+
+- 新增 `src/platform/linux/numbering.js`：从窗口截图中按对比度边缘检测候选点击区域（最多 48 个），避开其他候选框和已放置标签，在目标上方绘制粉色编号并描绘外框；纯 JS 操作 BGRA 位图，不依赖 OCR、AT-SPI 或额外程序。
+- `src/platform/linux/automation.js` 每次 `desktop_observe` 递增编号代次，输出带代次的 `element_id`（形如 `n7-1`）及映射后的真实 X11 坐标；旧观察的编号立即失效。`desktop_click / desktop_move / desktop_scroll / desktop_invoke / desktop_type` 支持按编号目标操作，未编号区域仍可用窗口截图坐标。
+- `src/platform/linux/screen.js` 的裁剪元数据补充原生像素缩放比例，保证缩放截图上的编号坐标仍映射准确。
+- `src/main.js` 与 `src/lib/automation.js` 增加 Linux 编号模式的观察文本、系统提示词和工具说明：截图数字只是画面标签，必须传对应 `element_id`；传错数字时提示它对应的 `element_id` 或要求重新观察。
+- `docs/PLATFORM.md` 更新 Linux 桌面自动化能力与已知差异说明。
+
+### 三、测试
+
+- 新增 `tests/observation-diff.test.js`，覆盖窗口/控件/截图像素变化、采样阈值、缺少上一帧、窗口与全屏切换、图像不可用和提示文本边界。
+- `tests/platform-linux.test.js` 增加编号检测、绘制、坐标映射、代次失效与错误提示测试；`tests/linux-smoke-main.js` 与 `tests/linux-e2e.js` 同步适配编号目标模式，Linux 真机效果待实测。
+- `npm test` 全部通过；已生成 `release/windows/Navi-1.3.21-win32-x64.zip` 并覆盖安装本机。
+
+---
+
 ## 1.3.20
 
 版本号升至 **1.3.20**。本次修复 Linux 桌面自动化在终端中输入中文无法正确粘贴的问题，并移除底部权限标签右侧闪烁的装饰光标。

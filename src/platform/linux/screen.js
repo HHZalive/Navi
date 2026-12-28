@@ -384,6 +384,8 @@ function computeNativeWindowCrop(cap, targetBounds, imageSize) {
     height: y1 - y0,
     screenX: cap.virtualX + x0 / sx,
     screenY: cap.virtualY + y0 / sy,
+    nativeScaleX: sx > 0 ? 1 / sx : 1,
+    nativeScaleY: sy > 0 ? 1 / sy : 1,
     windowX: targetBounds.x,
     windowY: targetBounds.y,
     windowWidth: targetBounds.width,

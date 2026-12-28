@@ -21,6 +21,7 @@ const linuxBrowser = require('../src/platform/linux/browser');
 const linuxScreen = require('../src/platform/linux/screen');
 const linuxOcr = require('../src/platform/linux/ocr');
 const linuxAutomation = require('../src/platform/linux/automation');
+const linuxNumbering = require('../src/platform/linux/numbering');
 const windowsPlatform = require('../src/platform/windows');
 const { chromeUserAgent, chromePlatformToken } = require('../src/lib/user-agent');
 const { buildScreenContextBlock, normalizeContext } = require('../src/lib/screen-context');
@@ -294,6 +295,65 @@ try {
     check(linuxAutomation.pasteShortcutForWindow({ processName: 'firefox', className: 'firefox' }) === 'ctrl+v', '普通应用仍使用 Ctrl+V 粘贴');
     check(linuxAutomation.isTerminalWindow({ processName: 'konsole' }) && !linuxAutomation.isTerminalWindow({ processName: 'gedit', className: 'gedit' }), '区分终端窗口与普通应用窗口');
     check(linuxAutomation.isAsciiOnly('touch ~/a.txt\n') && !linuxAutomation.isAsciiOnly('中文输入'), '非 ASCII 文本不退回 xdotool 逐键输入');
+  }
+
+  console.log('■ Linux 截图编号目标（无 UIA/AT-SPI 时的 1–48 编号映射）');
+  {
+    const w = 420;
+    const h = 220;
+    function makeSyntheticShot() {
+      const pixels = Buffer.alloc(w * h * 4, 235);
+      for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+      const fill = (x, y, ww, hh, b, g, r) => {
+        for (let yy = y; yy < y + hh; yy += 1) {
+          for (let xx = x; xx < x + ww; xx += 1) {
+            const i = (yy * w + xx) * 4;
+            pixels[i] = b; pixels[i + 1] = g; pixels[i + 2] = r; pixels[i + 3] = 255;
+          }
+        }
+      };
+      const textBlock = (x, y, ww, hh) => {
+        fill(x, y, ww, hh, 40, 40, 40);
+        for (let xx = x + 3; xx < x + ww - 4; xx += 6) fill(xx, y + 3, 2, hh - 6, 245, 245, 245);
+      };
+      textBlock(60, 60, 90, 24);
+      textBlock(200, 60, 80, 24);
+      textBlock(80, 140, 100, 26);
+      return pixels;
+    }
+    check(linuxNumbering.MAX_TARGETS === 48, 'Linux 本地编号上限固定为 48');
+    const pixels = makeSyntheticShot();
+    const original = Buffer.from(pixels);
+    const targets = linuxNumbering.tagTargets(pixels, w, h, { labelScale: 1 });
+    check(targets.length === 3, '从合成窗口截图中检测出 3 个候选点击目标');
+    check(targets.map((t) => t.label).join(',') === '1,2,3', '候选目标按从上到下、从左到右编号 1–3');
+    check(targets[0].box.x === 60 && targets[0].box.y === 63 && targets[0].cx === 105 && targets[0].cy === 71, '候选框与中心坐标保持原图像素');
+    const labelPx = (targets[0].labelRect.top * w + targets[0].labelRect.left) * 4;
+    check(pixels[labelPx] === 176 && pixels[labelPx + 1] === 0 && pixels[labelPx + 2] === 110, '截图上绘制粉色编号标签（BGRA）');
+    check(!original.equals(pixels), '编号标注会修改截图像素供模型识别');
+    const limited = makeSyntheticShot();
+    const twoTargets = linuxNumbering.tagTargets(limited, w, h, { maxTargets: 2 });
+    check(twoTargets.length === 2, 'maxTargets 可限制编号数量');
+    check(linuxNumbering.tagTargets(Buffer.alloc(10), 10, 10).length === 0, '像素长度不匹配时安全返回空编号');
+
+    const elements = linuxNumbering.buildNumberedElements(targets, {
+      generation: 7, screenX: 10, screenY: 20, scaleX: 2, scaleY: 2,
+    });
+    check(elements.length === 3 && elements[0].id === 'n7-1' && elements[0].numberedLabel === 1, '编号附带观察代次生成唯一 element_id');
+    check(elements[0].source === 'linux-numbering' && elements[0].actions.join(',') === 'click', '编号目标带来源标记并只声明点击动作');
+    check(elements[0].clickPoint.x === 220 && elements[0].clickPoint.y === 162, '图上编号中心按窗口原点与缩放比例映射回真实坐标');
+    check(elements[0].bounds.x === 130 && elements[0].bounds.y === 146 && elements[0].bounds.width === 180, '编号目标框同步映射到真实根窗口坐标');
+
+    const exec = new linuxAutomation.LinuxAutomationExecutor({ dataDir: root });
+    exec.lastObservation = { targetMode: 'numbered', elements };
+    const hit = exec._resolveNumberedPoint('n7-1');
+    check(hit && hit.x === 220 && hit.y === 162 && hit.label === 1, 'Linux 执行器按 element_id 解析编号中心坐标');
+    check(exec._resolveNumberedPoint('n6-1') === null, '旧观察代次的编号 element_id 立即失效');
+    const newer = linuxNumbering.buildNumberedElements([targets[0]], { generation: 8, screenX: 10, screenY: 20 });
+    exec.lastObservation = { targetMode: 'numbered', elements: newer };
+    check(exec._resolveNumberedPoint('n7-1') === null && exec._resolveNumberedPoint('n8-1').x === 115, '重新观察后只接受新代次编号，旧编号不可复用');
+    check(exec._staleElementError('3').includes('element_id') && exec._staleElementError('3').includes('坐标'), '过期编号错误提示说明截图数字不是 element_id，并保留坐标兜底');
+    check(exec._elementError().includes('desktop_type'), 'Linux 设值错误提示改用编号点击加 desktop_type');
   }
 
   console.log('\n结果：' + passed + ' 通过，0 失败');

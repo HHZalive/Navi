@@ -76,7 +76,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_observe',
-      description: '观察目标窗口并返回最新窗口截图与可交互控件列表（element_id、类型、名称、当前值、支持的操作）。任何桌面操作前先调用它；每批桌面操作结束后客户端也会自动返回新的观察。默认观察当前目标窗口；若目标窗口打开了对话框会自动切换到对话框。需要重新观察或指定窗口时调用。',
+      description: '观察目标窗口并返回最新窗口截图与可交互控件列表（element_id、类型、名称、当前值、支持的操作）。任何桌面操作前先调用它；每批桌面操作结束后客户端也会自动返回新的观察。默认观察当前目标窗口；若目标窗口打开了对话框会自动切换到对话框。需要重新观察或指定窗口时调用。Linux 没有 UIA/AT-SPI 语义树：会在窗口截图上用粉色 1–48 编号标出本地检测到的候选点击目标，并在观察文字里给出“图上编号 → element_id”对照；编号仅在本次观察有效。',
       parameters: {
         type: 'object',
         properties: {
@@ -118,7 +118,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_invoke',
-      description: '语义优先：调用控件（按钮、链接、菜单项、标签页、复选框、单选项、树节点等）的默认动作，不需要移动鼠标。所有可交互控件都应优先用它，不要用坐标点击。element_id 必须来自最新一次窗口观察。',
+      description: '语义优先：调用控件（按钮、链接、菜单项、标签页、复选框、单选项、树节点等）的默认动作，不需要移动鼠标。所有可交互控件都应优先用它，不要用坐标点击。element_id 必须来自最新一次窗口观察。在 Linux 上仅支持最新观察中的截图编号目标，会按点击其中央坐标处理；没有编号语义控件时请改用 desktop_click(element_id) 或坐标。',
       parameters: {
         type: 'object',
         properties: {
@@ -147,7 +147,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_click',
-      description: '点击窗口上的控件或位置。正常窗口优先传 element_id 点击控件中心；禁止在有可交互控件时用坐标代替按钮/菜单/复选框/标签页的语义操作。只有最新观察的控件列表为空（自绘/游戏界面）或目标不在任何控件上时才传 x、y，坐标使用最新一次观察返回的截图（窗口截图或 desktop_screenshot 的全屏截图）上的像素坐标（左上角为 0,0），客户端会换算成实际屏幕坐标并先平滑移动光标再点击。',
+      description: '点击窗口上的控件或位置。正常窗口优先传 element_id 点击控件中心；禁止在有可交互控件时用坐标代替按钮/菜单/复选框/标签页的语义操作。在 Linux 上传最新观察里的编号目标 element_id 时，本地会按图上 1–48 编号映射到真实坐标并点击，截图上的数字本身不是 element_id。只有最新观察的控件列表为空（自绘/游戏界面）或目标不在任何控件上时才传 x、y，坐标使用最新一次观察返回的截图（窗口截图或 desktop_screenshot 的全屏截图）上的像素坐标（左上角为 0,0），客户端会换算成实际屏幕坐标并先平滑移动光标再点击。',
       parameters: {
         type: 'object',
         properties: {
@@ -181,7 +181,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_type',
-      description: '向当前焦点或指定控件输入文字，支持中文、日文、英文、数字、标点和换行。观察里有输入框/编辑区 element_id 时应传入 element_id，让客户端聚焦目标后再输入；不要在未确认焦点时盲目输入。',
+      description: '向当前焦点或指定控件输入文字，支持中文、日文、英文、数字、标点和换行。观察里有输入框/编辑区 element_id 时应传入 element_id，让客户端聚焦目标后再输入；Linux 上也可传最新观察里的截图编号目标 element_id，客户端会先点击该编号目标再输入；不要在未确认焦点时盲目输入。',
       parameters: {
         type: 'object',
         properties: {
