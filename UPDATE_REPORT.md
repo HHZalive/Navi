@@ -18,7 +18,7 @@
 
 ### 三、测试
 
-- `tests/platform-linux.test.js` 增加终端窗口识别、粘贴快捷键选择与非 ASCII 文本兜底判断测试；`npm test` 全部通过；已重新生成 `release/windows/Navi-1.3.20-win32-x64.zip` 并覆盖安装本机 Navi。
+- `tests/platform-linux.test.js` 增加终端窗口识别、粘贴快捷键选择与非 ASCII 文本兜底判断测试；`npm test` 全部通过；Linux 端已完成实测；已重新生成 `release/windows/Navi-1.3.20-win32-x64.zip` 并覆盖安装本机 Navi。
 
 ---
 
