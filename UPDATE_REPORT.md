@@ -24,7 +24,7 @@
 ### 三、测试
 
 - 新增 `tests/observation-diff.test.js`，覆盖窗口/控件/截图像素变化、采样阈值、缺少上一帧、窗口与全屏切换、图像不可用和提示文本边界。
-- `tests/platform-linux.test.js` 增加编号检测、绘制、坐标映射、代次失效与错误提示测试；`tests/linux-smoke-main.js` 与 `tests/linux-e2e.js` 同步适配编号目标模式，Linux 真机效果待实测。
+- `tests/platform-linux.test.js` 增加编号检测、绘制、坐标映射、代次失效与错误提示测试；`tests/linux-smoke-main.js` 与 `tests/linux-e2e.js` 同步适配编号目标模式；Linux 端已完成实测。
 - `npm test` 全部通过；已生成 `release/windows/Navi-1.3.21-win32-x64.zip` 并覆盖安装本机。
 
 ---
