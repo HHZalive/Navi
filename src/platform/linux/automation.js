@@ -11,8 +11,9 @@
  *   - 截图：复用 src/platform/linux/screen.js（desktopCapturer 拼合整块虚拟桌面，失败回退 ImageMagick import）；
  *   - 坐标：统一使用 X11 原生物理像素（与窗口列表 bounds、截图实际像素一一对应），不再做 DIP 二次换算；
  *   - 观察/操作绑定：observe 会先激活目标窗口并记录目标 window id；之后坐标动作先核对/恢复目标前台；
- *   - 鼠标 / 键盘：xdotool；文字输入优先写入剪贴板后 Ctrl+V（支持中文、日文等非 ASCII，多行），
- *     无 xclip 时退回 xdotool type；剪贴板内容尝试恢复；
+ *   - 鼠标 / 键盘：xdotool；文字输入写入剪贴板后按目标窗口发送粘贴快捷键（普通应用 Ctrl+V，
+ *     终端 Ctrl+Shift+V，xterm / urxvt 等 Shift+Insert），避免终端把 Ctrl+V 当作 quoted-insert，
+ *     并绕开 IBus 输入法预编辑；无 xclip 时仅 ASCII 文本退回 xdotool type，非 ASCII 明确报错；剪贴板内容尝试恢复；
  *   - 语义控件（element_id / desktop_invoke / desktop_set_value）：当前 Linux 后端不提供 AT-SPI 语义树，
  *     observe 的 elements 为空数组，模型按既有提示改用窗口截图坐标 + 键盘完成操作；
  *     这些工具会返回明确的可操作提示，而不是静默失败。
@@ -52,6 +53,44 @@ const KEY_ALIASES = {
 };
 
 const BUTTON_MAP = { left: 1, middle: 2, right: 3 };
+
+const TERMINAL_NAME_TOKENS = [
+  'gnome-terminal', 'org.gnome.terminal', 'kgx', 'konsole', 'xfce4-terminal', 'mate-terminal',
+  'lxterminal', 'qterminal', 'deepin-terminal', 'terminology', 'terminator', 'tilix', 'kitty',
+  'alacritty', 'wezterm', 'foot', 'footclient', 'guake', 'tilda', 'sakura', 'termite', 'ptyxis',
+  'cosmic-term', 'hyper', 'tabby', 'warp-terminal', 'xterm', 'uxterm', 'urxvt', 'rxvt', 'st',
+];
+const SHIFT_INSERT_TERMINAL_TOKENS = ['xterm', 'uxterm', 'urxvt', 'rxvt', 'st'];
+
+function windowInfoNames(info) {
+  if (!info) return [];
+  return [info.processName, info.process, info.className, info.wmClass, info.class]
+    .map((x) => String(x || '').trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function nameMatchesToken(name, token) {
+  return name === token || name.startsWith(token + '-') || name.startsWith(token + '.');
+}
+
+function isTerminalWindow(info) {
+  const names = windowInfoNames(info);
+  return names.some((name) => TERMINAL_NAME_TOKENS.some((token) => nameMatchesToken(name, token)));
+}
+
+function pasteShortcutForWindow(info) {
+  if (!isTerminalWindow(info)) return 'ctrl+v';
+  const names = windowInfoNames(info);
+  const shiftInsert = names.some((name) => SHIFT_INSERT_TERMINAL_TOKENS.some((token) => nameMatchesToken(name, token)));
+  return shiftInsert ? 'shift+Insert' : 'ctrl+shift+v';
+}
+
+function isAsciiOnly(text) {
+  for (const ch of String(text == null ? '' : text)) {
+    if (ch.codePointAt(0) > 0x7f) return false;
+  }
+  return true;
+}
 
 function normalizeKeyCombo(keys) {
   const raw = String(keys == null ? '' : keys).trim();
@@ -657,31 +696,43 @@ class LinuxAutomationExecutor {
     }
     const deps = await this._requireXdotool();
     const targetId = this.boundWindowId || this.lastForegroundId;
+    let targetInfo = null;
     if (targetId) {
       const fr = await this._ensureWindowFocused(targetId);
       if (!fr.ok) return { ok: false, error: fr.error };
+      targetInfo = await screen.getWindowDetails(targetId);
     } else {
       const focused = await screen.getFocusedWindowId();
       if (!focused) return { ok: false, error: '没有可输入文字的前台窗口，请先 desktop_observe 或 desktop_click。' };
-      const info = await screen.getWindowDetails(focused);
-      if (info && screen.isOwnWindow(info)) return { ok: false, error: '当前焦点在 Navi 自身窗口，不能向自己输入文字；请先观察或点击目标输入框。' };
+      targetInfo = await screen.getWindowDetails(focused);
+      if (targetInfo && screen.isOwnWindow(targetInfo)) return { ok: false, error: '当前焦点在 Navi 自身窗口，不能向自己输入文字；请先观察或点击目标输入框。' };
     }
     if (deps.hasXclip) {
       const previous = await this._readClipboard();
       const wrote = await this._writeClipboard(Buffer.from(text, 'utf8'));
       if (wrote) {
         await sleep(80);
-        const paste = await screen.runCmd('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], { timeoutMs: 3000 });
-        await sleep(250);
-        if (previous !== null && previous.length) {
+        const pasteKey = pasteShortcutForWindow(targetInfo);
+        const paste = await screen.runCmd('xdotool', ['key', '--clearmodifiers', pasteKey], { timeoutMs: 3000 });
+        // 给终端 / GTK 应用留出读取剪贴板的时间，避免慢环境里提前恢复导致粘入旧内容。
+        await sleep(450);
+        if (previous !== null) {
           await this._writeClipboard(previous);
-        } else if (previous === null) {
+        } else {
           // 原来没有可读文本：写入空串清掉本次粘贴内容。
-          await this._writeClipboard(Buffer.from('', 'utf8'));
+          await this._writeClipboard(Buffer.alloc(0));
         }
         if (paste.ok) return { ok: true, action: 'type', method: 'clipboard' };
         return { ok: false, error: `粘贴输入失败：${paste.stderr || paste.error || ''}` };
       }
+    }
+    if (!isAsciiOnly(text)) {
+      return {
+        ok: false,
+        error: deps.hasXclip
+          ? '写入剪贴板失败，无法输入中文等非 ASCII 文本。请确认 xclip 可用且当前处于 X11 / XWayland 会话。'
+          : 'Linux 输入中文等非 ASCII 文本需要 xclip。请先安装：sudo apt install xclip',
+      };
     }
     const fallback = await screen.runCmd('xdotool', ['type', '--clearmodifiers', '--delay', '12', '--', text], { timeoutMs: 8000 });
     if (!fallback.ok) return { ok: false, error: `输入文字失败：${fallback.error || fallback.stderr}` };
@@ -746,4 +797,7 @@ module.exports = {
   parsePointerLocation,
   parsePointerWindow,
   smoothMoveArgs,
+  isTerminalWindow,
+  pasteShortcutForWindow,
+  isAsciiOnly,
 };

@@ -2,6 +2,26 @@
 
 本文件按版本号累积记录 Windows / Linux 桌面端更新，新版本写在上方，不覆盖已有版本内容。
 
+## 1.3.20
+
+版本号升至 **1.3.20**。本次修复 Linux 桌面自动化在终端中输入中文无法正确粘贴的问题，并移除底部权限标签右侧闪烁的装饰光标。
+
+### 一、Linux 终端文字输入
+
+- `src/platform/linux/automation.js` 的 `type()` 根据目标窗口的进程名与 WM_CLASS 选择粘贴快捷键：普通应用使用 `Ctrl+V`，GNOME Terminal、Konsole、Xfce Terminal 等终端使用 `Ctrl+Shift+V`，xterm、urxvt 等使用 `Shift+Insert`；修复终端把 `Ctrl+V` 当作 quoted-insert、导致文字未输入或吞掉后续按键的问题。
+- 缺少 `xclip` 或写入剪贴板失败时，中文等非 ASCII 文本不再退回 `xdotool type` 逐键输入，改为返回明确的安装或剪贴板错误，避免按键经过 IBus 预编辑造成丢字、重复或截断；仅 ASCII 文本保留逐键兜底。
+- 剪贴板粘贴后的等待时间由 250ms 调整为 450ms，并完整恢复原有剪贴板内容（包括原本为空的剪贴板）。
+
+### 二、界面
+
+- `src/renderer/styles.css` 移除底部权限标签 `.provider-permission` 右侧的 `::after` 闪烁装饰光标及其 `cursor-blink` 动画。
+
+### 三、测试
+
+- `tests/platform-linux.test.js` 增加终端窗口识别、粘贴快捷键选择与非 ASCII 文本兜底判断测试；`npm test` 全部通过；已重新生成 `release/windows/Navi-1.3.20-win32-x64.zip` 并覆盖安装本机 Navi。
+
+---
+
 ## 1.3.19
 
 版本号升至 **1.3.19**。本次优化桌面操控的响应速度与批量执行，修复高 DPI 窗口截图偏移，并修复 Windows / Linux 桌面自动化审查中的控件编号、窗口焦点、坐标体系、截图、输入注入、结果校验与打包重编问题。响应速度与防重复盲点的控制链思路参考 QwenDive（https://github.com/SSS-Sunshine/QwenDive）。

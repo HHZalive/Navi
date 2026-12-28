@@ -288,6 +288,12 @@ try {
     check(pt.x === 123 && pt.y === 456 && linuxAutomation.parsePointerWindow('X=123\nY=456\nSCREEN=0\nWINDOW=789\n') === 789, '解析指针位置与指针下窗口 id');
     const sm = linuxAutomation.smoothMoveArgs({ x: 0, y: 0 }, { x: 100, y: 50 });
     check(sm[0] === 'mousemove' && sm[sm.length - 3] === 'mousemove' && sm[sm.length - 2] === '100' && sm[sm.length - 1] === '50', '平滑移动参数以目标坐标结尾');
+    check(linuxAutomation.pasteShortcutForWindow({ processName: 'gnome-terminal-', className: 'Gnome-terminal' }) === 'ctrl+shift+v', 'GNOME Terminal 使用 Ctrl+Shift+V 粘贴（兼容 /proc comm 截断）');
+    check(linuxAutomation.pasteShortcutForWindow({ className: 'org.gnome.Terminal' }) === 'ctrl+shift+v', 'GNOME Console 使用终端粘贴快捷键');
+    check(linuxAutomation.pasteShortcutForWindow({ processName: 'xterm', className: 'XTerm' }) === 'shift+Insert', 'xterm 使用 Shift+Insert 粘贴');
+    check(linuxAutomation.pasteShortcutForWindow({ processName: 'firefox', className: 'firefox' }) === 'ctrl+v', '普通应用仍使用 Ctrl+V 粘贴');
+    check(linuxAutomation.isTerminalWindow({ processName: 'konsole' }) && !linuxAutomation.isTerminalWindow({ processName: 'gedit', className: 'gedit' }), '区分终端窗口与普通应用窗口');
+    check(linuxAutomation.isAsciiOnly('touch ~/a.txt\n') && !linuxAutomation.isAsciiOnly('中文输入'), '非 ASCII 文本不退回 xdotool 逐键输入');
   }
 
   console.log('\n结果：' + passed + ' 通过，0 失败');
