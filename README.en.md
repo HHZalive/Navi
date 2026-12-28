@@ -29,7 +29,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 ### Windows
 
-Download `Navi-1.3.20-win32-x64.zip` and extract it:
+Download `Navi-1.3.19-win32-x64.zip` and extract it:
 
 1. Double-click `Navi.exe` in the root folder to launch (it hands off to the installed copy under `%LOCALAPPDATA%\Navi\` automatically).
 2. On first use, click the gear on the right side of the window to open settings, choose an AI source and fill in its configuration, then click "Test connection" and "Save and apply".
@@ -39,10 +39,9 @@ Download `Navi-1.3.20-win32-x64.zip` and extract it:
 
 ### Linux
 
-Download `Navi-1.3.0-linux-x64.AppImage` or `Navi-1.3.0-linux-x64.deb` (x86_64, X11 / XWayland session):
+Download `Navi-1.3.20-linux-x64.deb` (x86_64, X11 / XWayland session):
 
-- **AppImage**: `chmod +x Navi-1.3.0-linux-x64.AppImage && ./Navi-1.3.0-linux-x64.AppImage`. If FUSE 2 is not installed, run `APPIMAGE_EXTRACT_AND_RUN=1 ./Navi-1.3.0-linux-x64.AppImage` to extract and run directly.
-- **deb** (Debian / Ubuntu): `sudo apt install ./Navi-1.3.0-linux-x64.deb` (pulls in GTK 3, NSS and other Electron runtime libraries as needed); then open Navi from the application menu or run `navi` in a terminal.
+- **deb** (Debian / Ubuntu): `sudo apt install ./Navi-1.3.20-linux-x64.deb` (pulls in GTK 3, NSS and other Electron runtime libraries as needed); then open Navi from the application menu or run `navi` in a terminal.
 - **Optional external dependencies**: screen-reading OCR needs `tesseract-ocr` with the `tesseract-ocr-chi-sim` and `tesseract-ocr-jpn` language packs; desktop automation and active-window reading need `xdotool`, `xclip`, `x11-utils`; the screenshot fallback needs ImageMagick (`import`). Missing tools only disable the corresponding capability, and Navi reports which packages are missing.
 - Install all optional dependencies on Ubuntu / Debian with one command: `sudo apt install tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-jpn xdotool xclip x11-utils imagemagick`.
 
