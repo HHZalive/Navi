@@ -35,6 +35,7 @@ function check(ok, label) {
   console.log('  ✓ ' + label);
 }
 
+(async () => {
 try {
   console.log('■ Linux 数据目录');
   {
@@ -299,61 +300,242 @@ try {
 
   console.log('■ Linux 截图编号目标（无 UIA/AT-SPI 时的 1–48 编号映射）');
   {
-    const w = 420;
-    const h = 220;
-    function makeSyntheticShot() {
+    const w = 560;
+    const h = 340;
+    function makeSyntheticShot(scale = 1) {
       const pixels = Buffer.alloc(w * h * 4, 235);
       for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
       const fill = (x, y, ww, hh, b, g, r) => {
-        for (let yy = y; yy < y + hh; yy += 1) {
-          for (let xx = x; xx < x + ww; xx += 1) {
+        for (let yy = Math.max(0, y); yy < Math.min(h, y + hh); yy += 1) {
+          for (let xx = Math.max(0, x); xx < Math.min(w, x + ww); xx += 1) {
             const i = (yy * w + xx) * 4;
             pixels[i] = b; pixels[i + 1] = g; pixels[i + 2] = r; pixels[i + 3] = 255;
           }
         }
       };
-      const textBlock = (x, y, ww, hh) => {
-        fill(x, y, ww, hh, 40, 40, 40);
-        for (let xx = x + 3; xx < x + ww - 4; xx += 6) fill(xx, y + 3, 2, hh - 6, 245, 245, 245);
-      };
-      textBlock(60, 60, 90, 24);
-      textBlock(200, 60, 80, 24);
-      textBlock(80, 140, 100, 26);
+      const s = (v) => Math.max(1, Math.round(v * scale));
+      // 1) 纯色实心按钮（每行只有左右 2 次边界跳变，旧算法会漏掉）
+      fill(s(40), s(70), s(112), s(32), 220, 130, 60);
+      // 2) 方形图标按钮（宽高比 1，旧算法 w>h*1.25 会漏掉）
+      fill(s(210), s(68), s(34), s(34), 180, 150, 90);
+      // 3) 带阴影的浅色按钮：阴影外扩 + 按钮本体的多重轮廓应合并成一个候选
+      fill(s(344), s(76), s(124), s(36), 150, 150, 150);
+      fill(s(340), s(70), s(120), s(32), 250, 250, 250);
+      // 4) 宽输入框：外框 + 内部底色
+      fill(s(40), s(148), s(360), s(36), 90, 90, 90);
+      fill(s(41), s(149), s(358), s(34), 255, 255, 255);
+      // 5) 一整行低矩形度“文字笔画”：不应占满 48 个名额
+      for (let i = 0; i < 28; i += 1) {
+        const gx = 40 + i * 18;
+        const gy = 236;
+        for (let k = 0; k < 12; k += 1) {
+          fill(gx + k, gy + k, 2, 2, 60, 60, 60);
+          fill(gx + 11 - k, gy + k, 2, 2, 60, 60, 60);
+        }
+      }
       return pixels;
     }
     check(linuxNumbering.MAX_TARGETS === 48, 'Linux 本地编号上限固定为 48');
     const pixels = makeSyntheticShot();
     const original = Buffer.from(pixels);
-    const targets = linuxNumbering.tagTargets(pixels, w, h, { labelScale: 1 });
-    check(targets.length === 3, '从合成窗口截图中检测出 3 个候选点击目标');
-    check(targets.map((t) => t.label).join(',') === '1,2,3', '候选目标按从上到下、从左到右编号 1–3');
-    check(targets[0].box.x === 60 && targets[0].box.y === 63 && targets[0].cx === 105 && targets[0].cy === 71, '候选框与中心坐标保持原图像素');
-    const labelPx = (targets[0].labelRect.top * w + targets[0].labelRect.left) * 4;
+    const targets = linuxNumbering.tagTargets(pixels, w, h, { labelScale: 1, scaleFactor: 1 });
+    const boxes = targets.map((t) => t.box);
+    const hasBoxCovering = (x, y, ww, hh) => boxes.some((b) => b.x <= x && b.y <= y
+      && b.x + b.width >= x + ww && b.y + b.height >= y + hh);
+    check(targets.length === 4, `从合成窗口截图中检测出 4 个候选控件（实心按钮/图标按钮/阴影按钮/宽输入框），实际 ${targets.length}`);
+    check(targets.map((t) => t.label).join(',') === '1,2,3,4', '候选目标按从上到下、从左到右编号 1–4');
+    check(hasBoxCovering(40, 70, 112, 32), '纯色实心按钮可被识别为候选目标');
+    check(hasBoxCovering(210, 68, 34, 34) && boxes.some((b) => Math.abs(b.width - b.height) <= 8), '方形图标按钮可被识别为候选目标');
+    check(hasBoxCovering(340, 70, 120, 32), '带阴影边框的浅色按钮可被识别为候选目标');
+    check(hasBoxCovering(40, 148, 360, 36) && boxes.some((b) => b.width > b.height * 6), '宽输入框可被识别为候选目标');
+    check(!targets.some((t) => t.cy > 220), '整行文字笔画被降权，不占用候选名额');
+    const solid = targets.find((t) => t.box.x <= 40 && t.box.y <= 70 && t.cy < 110 && t.box.width < 130);
+    check(Boolean(solid) && solid.cx > 40 && solid.cx < 152 && solid.cy > 70 && solid.cy < 102, '候选框与中心坐标保持原图像素并落在按钮内部');
+    const labelPx = (solid.labelRect.top * w + solid.labelRect.left) * 4;
     check(pixels[labelPx] === 176 && pixels[labelPx + 1] === 0 && pixels[labelPx + 2] === 110, '截图上绘制粉色编号标签（BGRA）');
     check(!original.equals(pixels), '编号标注会修改截图像素供模型识别');
     const limited = makeSyntheticShot();
-    const twoTargets = linuxNumbering.tagTargets(limited, w, h, { maxTargets: 2 });
+    const twoTargets = linuxNumbering.tagTargets(limited, w, h, { maxTargets: 2, scaleFactor: 1 });
     check(twoTargets.length === 2, 'maxTargets 可限制编号数量');
     check(linuxNumbering.tagTargets(Buffer.alloc(10), 10, 10).length === 0, '像素长度不匹配时安全返回空编号');
+
+    // 2x HiDPI：同一套控件像素放大 2 倍，缩放阈值应识别出同样的 4 个控件。
+    const w2 = w * 2;
+    const h2 = h * 2;
+    const bigPixels = Buffer.alloc(w2 * h2 * 4, 235);
+    for (let i = 3; i < bigPixels.length; i += 4) bigPixels[i] = 255;
+    const fillBig = (x, y, ww, hh, b, g, r) => {
+      for (let yy = y; yy < y + hh; yy += 1) {
+        for (let xx = x; xx < x + ww; xx += 1) {
+          const i = (yy * w2 + xx) * 4;
+          bigPixels[i] = b; bigPixels[i + 1] = g; bigPixels[i + 2] = r; bigPixels[i + 3] = 255;
+        }
+      }
+    };
+    fillBig(80, 140, 224, 64, 220, 130, 60);
+    fillBig(420, 136, 68, 68, 180, 150, 90);
+    fillBig(688, 152, 248, 72, 150, 150, 150);
+    fillBig(680, 140, 240, 64, 250, 250, 250);
+    fillBig(80, 296, 720, 72, 90, 90, 90);
+    fillBig(82, 298, 716, 68, 255, 255, 255);
+    const bigTargets = linuxNumbering.tagTargets(bigPixels, w2, h2, { labelScale: 2, scaleFactor: 2 });
+    check(bigTargets.length === 4, `2x 物理缩放下仍识别 4 个候选控件，实际 ${bigTargets.length}`);
 
     const elements = linuxNumbering.buildNumberedElements(targets, {
       generation: 7, screenX: 10, screenY: 20, scaleX: 2, scaleY: 2,
     });
-    check(elements.length === 3 && elements[0].id === 'n7-1' && elements[0].numberedLabel === 1, '编号附带观察代次生成唯一 element_id');
+    check(elements.length === 4 && elements[0].id === 'n7-1' && elements[0].numberedLabel === 1, '编号附带观察代次生成唯一 element_id');
     check(elements[0].source === 'linux-numbering' && elements[0].actions.join(',') === 'click', '编号目标带来源标记并只声明点击动作');
-    check(elements[0].clickPoint.x === 220 && elements[0].clickPoint.y === 162, '图上编号中心按窗口原点与缩放比例映射回真实坐标');
-    check(elements[0].bounds.x === 130 && elements[0].bounds.y === 146 && elements[0].bounds.width === 180, '编号目标框同步映射到真实根窗口坐标');
+    check(elements[0].clickPoint.x === Math.round(10 + targets[0].cx * 2) && elements[0].clickPoint.y === Math.round(20 + targets[0].cy * 2), '图上编号中心按窗口原点与缩放比例映射回真实坐标');
+    check(elements[0].bounds.x === Math.round(10 + targets[0].box.x * 2) && elements[0].bounds.width === Math.round(targets[0].box.width * 2), '编号目标框同步映射到真实根窗口坐标');
 
     const exec = new linuxAutomation.LinuxAutomationExecutor({ dataDir: root });
     exec.lastObservation = { targetMode: 'numbered', elements };
     const hit = exec._resolveNumberedPoint('n7-1');
-    check(hit && hit.x === 220 && hit.y === 162 && hit.label === 1, 'Linux 执行器按 element_id 解析编号中心坐标');
+    check(hit && hit.x === elements[0].clickPoint.x && hit.y === elements[0].clickPoint.y && hit.label === 1, 'Linux 执行器按 element_id 解析编号中心坐标');
     check(exec._resolveNumberedPoint('n6-1') === null, '旧观察代次的编号 element_id 立即失效');
     const newer = linuxNumbering.buildNumberedElements([targets[0]], { generation: 8, screenX: 10, screenY: 20 });
     exec.lastObservation = { targetMode: 'numbered', elements: newer };
-    check(exec._resolveNumberedPoint('n7-1') === null && exec._resolveNumberedPoint('n8-1').x === 115, '重新观察后只接受新代次编号，旧编号不可复用');
+    check(exec._resolveNumberedPoint('n7-1') === null && exec._resolveNumberedPoint('n8-1').x === Math.round(10 + targets[0].cx), '重新观察后只接受新代次编号，旧编号不可复用');
     check(exec._staleElementError('3').includes('element_id') && exec._staleElementError('3').includes('坐标'), '过期编号错误提示说明截图数字不是 element_id，并保留坐标兜底');
     check(exec._elementError().includes('desktop_type'), 'Linux 设值错误提示改用编号点击加 desktop_type');
+  }
+
+  // 焦点/弹窗豁免、被动观察、launch 新增窗口识别与取消（模拟 screen 层，不依赖真实 X11）
+  {
+    const saved = {
+      runCmd: linuxScreen.runCmd,
+      getActiveWindowId: linuxScreen.getActiveWindowId,
+      getFocusedWindowId: linuxScreen.getFocusedWindowId,
+      getWindowDetails: linuxScreen.getWindowDetails,
+      listX11Windows: linuxScreen.listX11Windows,
+      captureDesktopToFile: linuxScreen.captureDesktopToFile,
+      getClientWindowIds: linuxScreen.getClientWindowIds,
+    };
+    const calls = [];
+    let activeSeq = [];
+    let focusedSeq = [];
+    let detailsById = {};
+    let listSeq = [];
+    let captureCalls = 0;
+    try {
+      linuxScreen.runCmd = async (cmd, args) => {
+        calls.push([cmd, ...(args || [])].join(' '));
+        if (cmd === 'xdotool' && args && args[0] === 'windowactivate') return { ok: true, stdout: '', stderr: '' };
+        if (cmd === 'xdotool' && args && args[0] === 'windowfocus') return { ok: true, stdout: '', stderr: '' };
+        return { ok: true, stdout: '', stderr: '' };
+      };
+      linuxScreen.getActiveWindowId = async () => (activeSeq.length > 1 ? activeSeq.shift() : activeSeq[0] || 0);
+      linuxScreen.getFocusedWindowId = async () => (focusedSeq.length > 1 ? focusedSeq.shift() : focusedSeq[0] || 0);
+      linuxScreen.getWindowDetails = async (id) => {
+        const d = detailsById[id] || { id, title: `W${id}`, pid: 9999, class: 'unknown', bounds: { x: 0, y: 0, width: 300, height: 200 } };
+        return { ...d, nativeRect: { x: (d.bounds && d.bounds.x) || 0, y: (d.bounds && d.bounds.y) || 0, width: (d.bounds && d.bounds.width) || 300, height: (d.bounds && d.bounds.height) || 200 } };
+      };
+      linuxScreen.listX11Windows = async () => listSeq.shift() || [];
+      linuxScreen.captureDesktopToFile = async () => {
+        captureCalls += 1;
+        const p = path.join(root, `fake-shot-${captureCalls}.png`);
+        fs.writeFileSync(p, 'fakepng');
+        return { ok: true, path: p, width: 300, height: 200, screenX: 0, screenY: 0 };
+      };
+      linuxScreen.getClientWindowIds = async () => [10];
+
+      const exec = new linuxAutomation.LinuxAutomationExecutor({ dataDir: root, launchTimeoutMs: 180 });
+      exec._deps = { hasXdotool: true, hasXprop: true, hasXclip: true, hasImport: true };
+
+      // 同应用弹窗：活动窗口是同 pid 的子窗口，不得拉回父窗口。
+      detailsById = {
+        100: { id: 100, title: '父窗口', pid: 1000, class: 'app', bounds: { x: 0, y: 0, width: 500, height: 400 } },
+        200: { id: 200, title: '弹窗', pid: 1000, class: 'app', bounds: { x: 50, y: 50, width: 260, height: 140 } },
+      };
+      activeSeq = [200];
+      focusedSeq = [0];
+      calls.length = 0;
+      const popupFocus = await exec._ensureWindowFocused(100, { allowOwnedPopup: true });
+      check(popupFocus.ok && popupFocus.ownedWindow === true && popupFocus.activeId === 200, '同应用弹窗被识别为已属于目标应用，不强行拉回父窗口');
+      check(!calls.some((c) => /xdotool windowactivate|windowfocus/.test(c)), '同应用弹窗场景不执行 windowactivate/windowfocus');
+
+      // 焦点落在同 pid 的另一顶层窗口（如对话框）也按弹窗豁免。
+      detailsById[600] = { id: 600, title: '对话框', pid: 1000, class: 'app', bounds: { x: 10, y: 10, width: 200, height: 100 } };
+      activeSeq = [300];
+      focusedSeq = [600];
+      calls.length = 0;
+      const popupFocus2 = await exec._ensureWindowFocused(100, { allowOwnedPopup: true });
+      check(popupFocus2.ok && popupFocus2.ownedPopup === true, 'EWMH 焦点在同应用其他窗口时不强行激活目标父窗口');
+
+      // 焦点完全在别的应用：只允许 windowactivate，激活后重新校验，不再做 windowfocus 顶层回退。
+      detailsById[300] = { id: 300, title: '别的应用', pid: 2000, class: 'other', bounds: { x: 0, y: 0, width: 400, height: 300 } };
+      activeSeq = [300, 100];
+      focusedSeq = [300];
+      calls.length = 0;
+      const normalFocus = await exec._ensureWindowFocused(100);
+      check(normalFocus.ok, '焦点在其他应用时通过 windowactivate 激活目标窗口成功');
+      check(calls.some((c) => /xdotool windowactivate --sync 100$/.test(c)), '激活目标窗口使用 EWMH windowactivate --sync');
+      check(!calls.some((c) => /xdotool windowfocus/.test(c)), '目标激活不再回退到 windowfocus <顶层XID>');
+
+      // 被动观察：不激活窗口、不重复全量扫窗，只刷新当前目标 details。
+      detailsById = {
+        100: { id: 100, title: '编辑器', pid: 1000, class: 'app', bounds: { x: 20, y: 30, width: 700, height: 500 }, foreground: true },
+      };
+      listSeq = [[{ id: 100, title: '编辑器', pid: 1000, class: 'app', bounds: { x: 20, y: 30, width: 700, height: 500 }, foreground: true }]];
+      let focusCalled = 0;
+      const origEnsure = exec._ensureWindowFocused.bind(exec);
+      exec._ensureWindowFocused = async () => { focusCalled += 1; return origEnsure(100); };
+      const origList = linuxScreen.listX11Windows;
+      let listCalls = 0;
+      linuxScreen.listX11Windows = async () => { listCalls += 1; return origList(); };
+      const passiveObs = await exec.observe({ maxElements: 10 });
+      check(passiveObs.ok && passiveObs.window && passiveObs.window.id === 100, 'Linux observe 返回当前活动窗口');
+      check(focusCalled === 0, 'Linux observe 不再为截图激活窗口');
+      check(listCalls === 1, 'Linux observe 只执行一次窗口列表扫描');
+      check(exec.boundWindowId === 100, 'Linux observe 记录当前绑定窗口');
+      exec._ensureWindowFocused = origEnsure;
+
+      // launch：URL 没有新窗口时明确交由浏览器处理，不冒认旧窗口。
+      exec.boundWindowId = 10;
+      exec._spawnDetached = async () => ({ ok: true, getExit: () => ({ code: 0, signal: null }) });
+      const launchUrlExec1 = new linuxAutomation.LinuxAutomationExecutor({ dataDir: root, launchTimeoutMs: 160 });
+      launchUrlExec1._deps = exec._deps;
+      launchUrlExec1._spawnDetached = exec._spawnDetached;
+      launchUrlExec1.boundWindowId = 10;
+      let ids = [10, 20];
+      linuxScreen.getClientWindowIds = async () => ids;
+      let focusOnLaunch = 0;
+      launchUrlExec1._ensureWindowFocused = async () => { focusOnLaunch += 1; return { ok: true }; };
+      const urlRes = await launchUrlExec1.launch('https://example.com');
+      check(urlRes.ok && urlRes.browserHandled === true && !urlRes.window && launchUrlExec1.boundWindowId === 10, 'launch 打开 URL 且无新窗口时返回已交由浏览器处理，保持原绑定');
+      check(focusOnLaunch === 0, 'launch 未产生新窗口时不聚焦旧窗口');
+
+      // launch：普通应用没有新窗口时返回 no_new_window，不冒认已有窗口。
+      const appRes = await launchUrlExec1.launch(process.execPath);
+      check(!appRes.ok && appRes.error === 'no_new_window' && !appRes.window && launchUrlExec1.boundWindowId === 10, 'launch 普通应用超时无新窗口时返回 no_new_window，保持原绑定');
+
+      // launch：发现新增窗口时只查询新增候选并聚焦新窗口。
+      const focusedLaunch = [];
+      const launchNewExec = new linuxAutomation.LinuxAutomationExecutor({ dataDir: root, launchTimeoutMs: 1200 });
+      launchNewExec._deps = exec._deps;
+      launchNewExec._spawnDetached = async () => ({ ok: true, getExit: () => ({ code: null, signal: null }) });
+      launchNewExec._ensureWindowFocused = async (id) => { focusedLaunch.push(id); return { ok: true }; };
+      let seq = 0;
+      linuxScreen.getClientWindowIds = async () => {
+        seq += 1;
+        return seq <= 1 ? [10, 20] : [10, 20, 55];
+      };
+      detailsById[55] = { id: 55, title: '新窗口', pid: 3000, class: 'app2', bounds: { x: 80, y: 90, width: 420, height: 260 } };
+      const newRes = await launchNewExec.launch(process.execPath);
+      check(newRes.ok && newRes.window && newRes.window.id === 55, 'launch 只把新增窗口 id 作为候选，识别新窗口 55');
+      check(focusedLaunch.length === 1 && focusedLaunch[0] === 55 && launchNewExec.boundWindowId === 55, 'launch 找到新窗口后聚焦并更新绑定');
+
+      // screen.runCmd 支持 AbortSignal，取消后快速结束。
+      const ac = new AbortController();
+      const started = Date.now();
+      setTimeout(() => ac.abort(), 60);
+      const abortRes = await saved.runCmd(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { timeoutMs: 5000, signal: ac.signal });
+      check(abortRes.aborted === true && Date.now() - started < 2500, 'screen.runCmd 响应 AbortSignal 并终止子进程');
+      check(!calls.some((c) => /windowfocus/.test(c)), '全程未出现 windowfocus 顶层强制回退');
+    } finally {
+      Object.assign(linuxScreen, saved);
+    }
   }
 
   console.log('\n结果：' + passed + ' 通过，0 失败');
@@ -363,3 +545,4 @@ try {
 } finally {
   try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) { /* ignore */ }
 }
+})();

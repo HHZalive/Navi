@@ -118,7 +118,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_invoke',
-      description: '语义优先：调用控件（按钮、链接、菜单项、标签页、复选框、单选项、树节点等）的默认动作，不需要移动鼠标。所有可交互控件都应优先用它，不要用坐标点击。element_id 必须来自最新一次窗口观察。在 Linux 上仅支持最新观察中的截图编号目标，会按点击其中央坐标处理；没有编号语义控件时请改用 desktop_click(element_id) 或坐标。',
+      description: '语义优先：调用控件（按钮、链接、菜单项、标签页、复选框、单选项、树节点等）的默认动作，不需要移动鼠标。所有可交互控件都应优先用它，不要用坐标点击。element_id 必须来自最新一次窗口观察。在 Linux 上仅支持最新观察中的截图编号目标，会按点击其中央坐标处理；编号只是辅助定位，未标编号或编号框不贴合目标时直接用窗口截图坐标。',
       parameters: {
         type: 'object',
         properties: {
@@ -147,7 +147,7 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_click',
-      description: '点击窗口上的控件或位置。正常窗口优先传 element_id 点击控件中心；禁止在有可交互控件时用坐标代替按钮/菜单/复选框/标签页的语义操作。在 Linux 上传最新观察里的编号目标 element_id 时，本地会按图上 1–48 编号映射到真实坐标并点击，截图上的数字本身不是 element_id。只有最新观察的控件列表为空（自绘/游戏界面）或目标不在任何控件上时才传 x、y，坐标使用最新一次观察返回的截图（窗口截图或 desktop_screenshot 的全屏截图）上的像素坐标（左上角为 0,0），客户端会换算成实际屏幕坐标并先平滑移动光标再点击。',
+      description: '点击窗口上的控件或位置。正常窗口优先传 element_id 点击控件中心；禁止在有可交互控件时用坐标代替按钮/菜单/复选框/标签页的语义操作。在 Linux 上可传最新观察里的截图编号目标 element_id，本地会按图上 1–48 编号映射到真实坐标并点击，截图上的数字本身不是 element_id；编号只是辅助定位，未标编号或编号框不贴合目标时直接用窗口截图坐标。坐标使用最新一次观察返回的截图（窗口截图或 desktop_screenshot 的全屏截图）上的像素坐标（左上角为 0,0），客户端会换算成实际屏幕坐标并先平滑移动光标再点击。',
       parameters: {
         type: 'object',
         properties: {
@@ -181,12 +181,13 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_type',
-      description: '向当前焦点或指定控件输入文字，支持中文、日文、英文、数字、标点和换行。观察里有输入框/编辑区 element_id 时应传入 element_id，让客户端聚焦目标后再输入；Linux 上也可传最新观察里的截图编号目标 element_id，客户端会先点击该编号目标再输入；不要在未确认焦点时盲目输入。',
+      description: '向当前焦点或指定控件输入文字，支持中文、日文、英文、数字、标点和换行。观察里有输入框/编辑区 element_id 时应传入 element_id，让客户端聚焦目标后再输入；Linux 上也可传最新观察里的截图编号目标 element_id，客户端会先点击该编号目标再输入；未传 element_id 时默认向当前真实前台焦点输入，也可用 window_id 显式指定目标窗口；不要在未确认焦点时盲目输入。',
       parameters: {
         type: 'object',
         properties: {
           text: { type: 'string', description: '要输入的文字，可含换行' },
           element_id: { type: 'string', description: '可选，要聚焦的输入框/编辑区 element_id' },
+          window_id: { type: 'integer', description: '可选，desktop_windows 返回的窗口 ID；未传 element_id 时先聚焦该窗口再输入' },
         },
         required: ['text'],
       },
@@ -196,11 +197,12 @@ const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'desktop_key',
-      description: '按一个按键或组合键，例如 Enter、Tab、Esc、Space、Backspace、Delete、方向键、Ctrl+A、Ctrl+S、Ctrl+Shift+S、Ctrl+C、Ctrl+V、Ctrl+Z、Alt+F4、Win+R、F5。',
+      description: '按一个按键或组合键，例如 Enter、Tab、Esc、Space、Backspace、Delete、方向键、Ctrl+A、Ctrl+S、Ctrl+Shift+S、Ctrl+C、Ctrl+V、Ctrl+Z、Alt+F4、Win+R、F5。默认发给当前前台窗口；可用 window_id 显式指定要聚焦的目标窗口。',
       parameters: {
         type: 'object',
         properties: {
           keys: { type: 'string', description: '按键或组合键，例如 "Enter" 或 "Ctrl+Shift+S"' },
+          window_id: { type: 'integer', description: '可选，desktop_windows 返回的窗口 ID；先聚焦该窗口再发送按键' },
         },
         required: ['keys'],
       },
@@ -354,6 +356,9 @@ function helperErrorText(raw) {
   if (!s) return '桌面自动化服务返回未知错误。';
   if (s === 'set_cursor_failed') return '无法移动鼠标指针，坐标可能超出屏幕范围或桌面不可交互。';
   if (s === 'window_not_found') return '没有找到匹配的窗口，请调用 desktop_windows 查看当前窗口列表。';
+  if (s === 'window_moving') return '目标窗口在观察期间持续移动或缩放，无法保证截图与控件坐标一致；请等窗口稳定后重新观察。';
+  if (s === 'no_new_window') return '启动命令已执行，但等待期间没有检测到新窗口；程序可能已在已有窗口中打开，或窗口出现较慢，请用 desktop_windows 查看当前窗口列表。';
+  if (s.startsWith('screenshot_save_failed')) return '截图文件写入失败，本次没有可用截图；请检查磁盘空间与截图目录权限后重试。';
   if (s === 'window_offscreen') return '目标窗口当前不在可见屏幕范围内。';
   if (s === 'focus_failed') return '无法将目标窗口切到前台并取得输入焦点，操作已中止；请检查是否有系统弹窗、锁屏或窗口管理器限制，并重新观察窗口。';
   if (s === 'elevation_required') return '目标窗口以管理员身份运行，而 Navi 权限较低，系统会拦截鼠标/键盘注入。请以管理员身份重新启动 Navi，或改用普通权限运行的目标窗口。';
@@ -498,6 +503,7 @@ class AutomationExecutor {
     const child = spawn('powershell.exe', args, {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, NAVI_SELF_PID: String(process.pid) },
     });
     this.child = child;
     this.buffer = '';
@@ -751,13 +757,24 @@ class AutomationExecutor {
       if (text.length > MAX_TYPE_CHARS) return error(`一次输入的文字过长，请控制在 ${MAX_TYPE_CHARS} 字以内。`);
       const payload = { cmd: 'type', text };
       if (elementId) payload.elementId = elementId;
+      if (args.window_id != null && String(args.window_id).trim() !== '') {
+        const hwnd = toInt(args.window_id, 0);
+        if (!(hwnd > 0)) return error('window_id 必须是正整数。');
+        if (!elementId) payload.hwnd = hwnd;
+      }
       return { payload };
     }
     if (name === 'desktop_key') {
       const keys = String(args.keys || '').trim();
       if (!keys) return error('keys 不能为空。');
       if (keys.length > 60) return error('keys 过长。');
-      return { payload: { cmd: 'key', keys } };
+      const payload = { cmd: 'key', keys };
+      if (args.window_id != null && String(args.window_id).trim() !== '') {
+        const hwnd = toInt(args.window_id, 0);
+        if (!(hwnd > 0)) return error('window_id 必须是正整数。');
+        payload.hwnd = hwnd;
+      }
+      return { payload };
     }
     if (name === 'desktop_scroll') {
       const direction = args.direction === 'up' ? 'up' : 'down';

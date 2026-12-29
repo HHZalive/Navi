@@ -914,12 +914,12 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
     lines.push('先想好再操作：每次行动前先根据最新观察在内部想好接下来 2–4 步，然后把不依赖中途新画面的低层动作一次性放进 desktop_batch（2–8 个动作按顺序执行），例如 desktop_click → desktop_type → desktop_key，或 desktop_set_value → desktop_set_value → desktop_invoke。优先使用 desktop_batch，不要每次只做一个 desktop_click / desktop_type / desktop_key 就停下来等待截图再思考；只有确实需要看新窗口、菜单、对话框或操作结果时，才结束本批等新观察。desktop_batch 内不可嵌套 desktop_observe / desktop_screenshot / desktop_launch / desktop_focus / desktop_windows，需要这些时先单独调用，拿到新观察后再批量执行后续动作。');
     lines.push('桌面动作支持连续批处理：同一轮回复可以按顺序发起多个 desktop_* 调用（最多 8 个），例如 desktop_set_value → desktop_set_value → desktop_invoke，或 desktop_click → desktop_type → desktop_key；客户端会连续执行，整批结束后才统一截图观察，不要在每个动作之间等待截图或调用 desktop_move。只把确定连续、不依赖中途新画面的动作放在同一批；需要看新窗口、菜单、对话框或操作结果时，单独调用 desktop_observe（或利用整批结束后的自动观察）拿到新画面再决定下一步。desktop_observe / desktop_screenshot / desktop_windows / desktop_launch / desktop_focus / desktop_batch 会结束当前批次，同批其后的调用会被跳过；某个动作失败后，本批其余桌面动作也会跳过。');
     lines.push('多步任务先在内部列出 2–4 个简短阶段（不要输出给用户），每批动作后核对当前阶段是否完成、下一步是什么；如果系统提示“连续执行相同桌面动作后界面没有变化”，立即换策略（改用最新 element_id 语义控件、快捷键或重新 desktop_observe），不要继续盲点同一位置。任务完成后直接简洁汇报，不要在正文里反问用户是否继续或是否填入页面。');
-    lines.push('每批动作后的观察会附带“[本地变化核验]”：说明窗口标题/焦点、控件状态或截图画面是否发生变化。本地核验只能提供线索，不能证明任务成功或失败；显示已出现预期变化时，以当前截图和控件状态核对后直接继续下一步或汇报，不要仅为复查重复调用 desktop_observe；显示无变化时说明动作可能未生效或界面尚未刷新，不要重复同一动作，立即换策略（新目标/控件/快捷键/坐标，必要时重新 desktop_observe）。');
+    lines.push('每批动作后的观察可能附带“[本地变化核验]”：说明本地对比是否发现窗口标题/焦点、控件或截图画面的变化。它只是线索，不能证明任务成功或失败；无论本地对比结果如何，都以当前截图为准判断界面是否已按预期变化并决定下一步，不要因为“未发现明显变化”就立刻重复同一动作。');
     lines.push('查询天气、汇率、新闻、比分等可在线查到的实时信息时，优先调用 web_search（天气查询可直接传城市名），依据结果直接回答，不要为查这类信息打开浏览器或操控桌面；结果不完整或查不到时只说明缺少的范围，不做额外解释。');
     lines.push('当你已经生成、下载或找到一张本机图片，需要直接发给用户看时，调用 navi_send_image 并传入图片绝对路径；不要只在正文里写路径。');
     lines.push('如果本轮没有附带 [当前屏幕上下文]，用户问“当前屏幕/桌面上有什么/看看我的屏幕/多个显示器显示什么”，或需要查看当前界面/页面/窗口才能回答时，先调用 desktop_screenshot 获取覆盖所有显示器的完整全屏截图再回答；如果本轮已附带 [当前屏幕上下文]，直接依据已附带的截图回答。不要凭 desktop_windows 列表里随便一个后台窗口就认定用户正看着它，也不要声称只能看到某个小窗口。');
     if (process.platform === 'linux') {
-      lines.push('Linux 桌面没有 UI Automation / AT-SPI 语义控件：desktop_observe 会在窗口截图上用粉色数字标出本地检测到的候选点击目标（1–48），并在观察文字里给出“图上编号 → element_id”对照。操作已标编号的目标时，直接调用 desktop_click(element_id)（本地换算成真实 X11 坐标）；需要在该目标输入文字时用 desktop_type(text, element_id)，或先 desktop_click 再 desktop_type；快捷键用 desktop_key。截图上的数字本身不是 element_id，必须传文字列表里给出的 element_id。未标编号的目标才用窗口截图坐标（左上角 0,0）；坐标必须来自最新一次 desktop_observe 窗口截图或 desktop_screenshot 全屏截图；随附的“当前窗口放大截图”只用于阅读文字，禁止用它的坐标操作，也不要使用 [当前屏幕上下文] 的截图坐标。desktop_click、desktop_drag、desktop_scroll 会自动平滑移动光标到目标位置，不需要先单独调用 desktop_move；desktop_move 只用于触发悬停菜单或提示。');
+      lines.push('Linux 桌面没有 UI Automation / AT-SPI 语义控件：desktop_observe 会尝试在窗口截图上用粉色数字标出本地检测到的候选点击目标（1–48），并在观察文字里给出“图上编号 → element_id”对照。编号只是辅助定位：已标编号且框选准确时，可直接调用 desktop_click(element_id)（本地换算成真实 X11 坐标）；需要在该目标输入文字时用 desktop_type(text, element_id)，或先 desktop_click 再 desktop_type；快捷键用 desktop_key。截图上的数字本身不是 element_id，必须传文字列表里给出的 element_id。未标编号或编号框不贴合目标时，直接使用窗口截图坐标（左上角 0,0）；坐标必须来自最新一次 desktop_observe 窗口截图或 desktop_screenshot 全屏截图；随附的“当前窗口放大截图”只用于阅读文字，禁止用它的坐标操作，也不要使用 [当前屏幕上下文] 的截图坐标。desktop_click、desktop_drag、desktop_scroll 会自动平滑移动光标到目标位置，不需要先单独调用 desktop_move；desktop_move 只用于触发悬停菜单或提示。');
       lines.push('Linux 的编号只对本次观察的截图有效；画面变化或重新 desktop_observe 后会生成新的 element_id，旧编号和旧 element_id 立即失效，不要凭记忆复用。desktop_set_value 在 Linux 没有可直接设值的语义控件，不要用；需要输入文字时先 desktop_click 编号再 desktop_type，或直接 desktop_type(text, element_id)。');
     } else {
       lines.push('操作具体软件遵循语义优先：先用 desktop_launch 或 desktop_observe 拿到最新窗口观察；按钮/菜单/链接/标签页/复选框/单选项用 desktop_invoke；输入框/文件名框用 desktop_set_value；编辑区用 desktop_type（带 element_id）；快捷键用 desktop_key。正常窗口有可交互控件时禁止用 desktop_click(x,y) 代替语义控件；坐标点击即使发了，只要落在可调用/可选择的控件上，客户端也会改为该控件的语义操作。只有窗口控件列表为空（自绘/游戏/远程画面）或目标确实不在任何控件上时才用坐标，坐标必须来自最新一次 desktop_observe 窗口截图或 desktop_screenshot 全屏截图（左上角 0,0）；随附的“当前窗口放大截图”只用于阅读文字，禁止用它的坐标操作，也不要使用 [当前屏幕上下文] 的截图坐标。desktop_click、desktop_drag、desktop_scroll 会自动平滑移动光标到目标位置，不需要先单独调用 desktop_move；desktop_move 只用于触发悬停菜单或提示。');
@@ -929,7 +929,7 @@ function systemPromptFor(permission, basePrompt, screenContextEnabled = false, c
       lines.push('典型例子（记事本保存 .md）：desktop_launch("notepad") → 观察后用 desktop_type（element_id 指向记事本正文控件）输入文字 → desktop_key("Ctrl+Shift+S") 打开“另存为” → 在新观察中用 desktop_set_value 把“文件名”输入框设为完整绝对路径（含盘符、目录和目标文件名，例如 C:\\Users\\<用户名>\\Desktop\\哦金金.md），不要只填短文件名 → 用 desktop_invoke 调用“保存”按钮 → 出现扩展名/覆盖确认时按新观察调用“是/确定/保存” → 确认对话框关闭且标题变成目标文件名。不要操作“保存类型”下拉框、地址栏或左侧文件夹，不要用 Enter 或坐标猜按钮。');
       lines.push('操作浏览器页面时直接在当前页面上使用语义控件或快捷键，不要打开 F12、开发者工具或调试界面；页面没有可读控件时先 desktop_observe，仍读不到再按最新窗口截图坐标操作。点击后界面没变化或连续两次没成功时，先 desktop_observe 重新观察，再换语义控件或快捷键方案，不要反复盲点同一位置。任务完成后核对窗口标题或状态，再简洁汇报实际完成的操作和结果。');
     } else {
-      lines.push('操作浏览器页面或其它软件时直接在当前窗口内使用编号目标、快捷键或坐标，不要打开 F12、开发者工具或调试界面；已标编号的目标优先用 desktop_click(element_id)，未标编号再按最新窗口截图坐标操作。点击后界面没变化或连续两次没成功时，结合本地变化核验换编号目标、快捷键或坐标，必要时重新 desktop_observe，不要反复盲点同一位置。任务完成后核对窗口标题或状态，再简洁汇报实际完成的操作和结果。');
+      lines.push('操作浏览器页面或其它软件时直接在当前窗口内使用编号目标、快捷键或坐标，不要打开 F12、开发者工具或调试界面；已标编号且框选准确时可直接用 desktop_click(element_id)，未标编号或编号框不贴合目标时用窗口截图坐标。点击后界面没变化或连续两次没成功时，结合当前截图和本地变化核验换编号目标、快捷键或坐标，必要时重新 desktop_observe，不要反复盲点同一位置。任务完成后核对窗口标题或状态，再简洁汇报实际完成的操作和结果。');
     }
     lines.push('如果现有提示词里写过“不能操作电脑”或“不要调用工具”，以本轮提供的 desktop_* 工具为准；工具调用必须走真实的函数调用通道，不要在正文输出伪造的调用标记。');
   } else {
@@ -1462,8 +1462,9 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   }
 
   if (name === 'desktop_observe') {
+    const automationSignal = job && job.controller ? job.controller.signal : null;
     try {
-      const raw = await executor.observe({ window_id: parsedArgs.window_id, title: parsedArgs.title });
+      const raw = await executor.observe({ window_id: parsedArgs.window_id, title: parsedArgs.title }, automationSignal);
       if (batchState) { batchState.obs = raw; batchState.fullShot = null; }
       const w = raw.window || {};
       return done('done', `观察窗口“${trimText(w.title || '当前窗口', 28)}”`, {
@@ -1478,8 +1479,9 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   }
 
   if (name === 'desktop_screenshot') {
+    const automationSignal = job && job.controller ? job.controller.signal : null;
     try {
-      const raw = await executor.fullScreenshot();
+      const raw = await executor.fullScreenshot(automationSignal);
       if (batchState) { batchState.fullShot = raw; batchState.obs = null; }
       const screens = Math.max(1, Number(raw.screenCount) || 1);
       return done('done', `已截取所有 ${screens} 块屏幕的完整桌面`, {
@@ -1494,8 +1496,9 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   }
 
   if (name === 'desktop_windows') {
+    const automationSignal = job && job.controller ? job.controller.signal : null;
     try {
-      const res = await executor.listWindows();
+      const res = await executor.listWindows(automationSignal);
       const windows = Array.isArray(res.windows) ? res.windows : [];
       if (batchState) { batchState.obs = null; batchState.fullShot = null; }
       return done('done', `找到 ${windows.length} 个窗口`, {
@@ -1570,26 +1573,32 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   } else if (name === 'desktop_type') {
     const text = parsedArgs.text == null ? '' : String(parsedArgs.text);
     if (!text) return done('error', '没有可输入的文字', { ok: false, error: 'text 不能为空。' });
-    const explicitElementId = String(parsedArgs.element_id || '').trim();
-    let elementId = explicitElementId;
+    const elementId = String(parsedArgs.element_id || '').trim();
     if (elementId) {
       const meta = findObservedElement(executor, elementId);
       if (!meta) return done('error', '控件编号已过期', { ok: false, error: elementLookupError(executor, elementId) });
-    } else {
-      const obs = executor && executor.lastObservation;
-      const focusedEditable = obs && Array.isArray(obs.elements)
-        ? obs.elements.filter((e) => e && e.enabled !== false && e.focused
-          && (e.type === 'Edit' || e.type === 'Document'))
-        : [];
-      if (focusedEditable.length === 1) elementId = focusedEditable[0].id;
     }
-    execArgs = elementId ? { text, element_id: elementId } : { text };
-    summary = `${elementId ? `向控件 ${elementId} ` : ''}输入 ${text.length} 个字`;
+    // 未传 element_id 时不再从旧观察猜 focused 控件：默认发给真实当前前台焦点，或按显式 window_id 聚焦目标。
+    execArgs = { text };
+    if (elementId) execArgs.element_id = elementId;
+    const rawWinId = parsedArgs.window_id;
+    if (rawWinId != null && String(rawWinId).trim() !== '') {
+      const wid = Number(rawWinId);
+      if (!Number.isFinite(wid) || wid <= 0) return done('error', 'window_id 无效', { ok: false, error: 'window_id 必须是正整数。' });
+      if (!elementId) execArgs.window_id = Math.round(wid);
+    }
+    summary = `${elementId ? `向控件 ${elementId} ` : (execArgs.window_id ? `向窗口 ${execArgs.window_id} ` : '')}输入 ${text.length} 个字`;
   } else if (name === 'desktop_key') {
     const keys = String(parsedArgs.keys || '').trim();
     if (!keys) return done('error', '没有指定按键', { ok: false, error: 'keys 不能为空。' });
     execArgs = { keys };
-    summary = `按键 ${keys}`;
+    const rawWinId = parsedArgs.window_id;
+    if (rawWinId != null && String(rawWinId).trim() !== '') {
+      const wid = Number(rawWinId);
+      if (!Number.isFinite(wid) || wid <= 0) return done('error', 'window_id 无效', { ok: false, error: 'window_id 必须是正整数。' });
+      execArgs.window_id = Math.round(wid);
+    }
+    summary = `按键 ${keys}${execArgs.window_id ? `（窗口 ${execArgs.window_id}）` : ''}`;
   } else if (name === 'desktop_focus') {
     const windowId = parsedArgs.window_id;
     const title = String(parsedArgs.title || '').trim();
@@ -1658,9 +1667,10 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
     return done('error', `未实现的工具：${name}`, { ok: false, error: `未实现的工具：${name}` });
   }
 
+  const automationSignal = job && job.controller ? job.controller.signal : null;
   let res = null;
   try {
-    res = await executor.invokeTool(execName, execArgs);
+    res = await executor.invokeTool(execName, execArgs, automationSignal);
   } catch (err) {
     logError(`automation:${name}`, err);
     const message = (err && err.message) ? err.message : '桌面自动化服务执行失败。';
@@ -1676,7 +1686,8 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   }
   if (name === 'desktop_launch') {
     const w = res.window;
-    summary = w && w.title ? `打开 ${trimText(w.title, 36)}` : summary;
+    if (w && w.title) summary = `打开 ${trimText(w.title, 36)}`;
+    else if (res.message) summary = trimText(String(res.message), 80);
     if (executor) executor.lastObservation = null;
   }
   if (name === 'desktop_focus') {
@@ -1698,11 +1709,11 @@ async function executeAutomationTool(job, executor, tc, step, lastShotMeta, batc
   });
 }
 
-async function captureAutomationObservation(executor, preObs = null) {
+async function captureAutomationObservation(executor, preObs = null, signal = null) {
   let raw = preObs;
   if (!raw) {
     try {
-      raw = await executor.observe({});
+      raw = await executor.observe({}, signal);
     } catch (err) {
       return { error: (err && err.message) ? err.message : '窗口截图失败。' };
     }
@@ -1871,14 +1882,14 @@ function buildObservationText(step, obs) {
   }
   if (numberedMode) {
     if (elements.length) {
-      lines.push('这张窗口截图已用粉色数字标出本地检测到的候选点击目标（1–48）；编号只对本次观察的截图有效，画面刷新或重新 desktop_observe 后旧编号与旧 element_id 立即失效。');
-      lines.push('操作已标编号的目标时，直接传对应 element_id：用 desktop_click(element_id) 点击（本地会换算成真实 X11 坐标）；需要在该目标处输入文字时用 desktop_type(text, element_id)，或先 desktop_click 再 desktop_type。截图上的数字本身不是 element_id，不要用肉眼估编号目标的坐标。');
+      lines.push('这张窗口截图已用粉色数字标出本地检测到的候选点击目标（1–48）；编号只是辅助定位，只对本次观察的截图有效，画面刷新或重新 desktop_observe 后旧编号与旧 element_id 立即失效。');
+      lines.push('已标编号且框选准确时，可直接传对应 element_id：用 desktop_click(element_id) 点击（本地会换算成真实 X11 坐标）；需要在该目标处输入文字时用 desktop_type(text, element_id)，或先 desktop_click 再 desktop_type。截图上的数字本身不是 element_id，不需要用肉眼估算编号目标的坐标。');
       lines.push('图上编号与 element_id 对照：');
       elements.slice(0, 48).forEach((el) => lines.push(formatNumberedTarget(el)));
-      lines.push('未标编号的区域或没有合适编号时才用窗口截图坐标（左上角 0,0）；已标编号的目标不要再用坐标猜。');
-      lines.push('请核对当前截图确认刚才操作的结果；继续时使用本次观察中的 element_id。若本地变化核验显示已产生预期变化，直接继续下一步或汇报，不要仅为复查重复调用 desktop_observe；若无变化，不要重复盲点，改换编号目标、快捷键、坐标或重新 desktop_observe。');
+      lines.push('未标编号或编号框不贴合目标时，直接使用窗口截图坐标（左上角 0,0）。');
+      lines.push('请核对当前截图确认刚才操作的结果；继续时使用本次观察中的 element_id，或按截图坐标操作。本地变化核验只是线索，无论结果如何都以当前截图为准决定下一步。');
     } else {
-      lines.push('Linux 当前没有从这张窗口截图中检测到可编号的小目标（可能是界面元素较大、自绘内容或对比度不足）。请直接依据截图，用 desktop_click / desktop_scroll / desktop_drag 的窗口截图坐标（左上角 0,0）操作，文字输入用 desktop_type / desktop_key。');
+      lines.push('Linux 当前没有从这张窗口截图中检测到可编号的候选目标（可能是界面元素较大、自绘内容或对比度不足）。请直接依据截图，用 desktop_click / desktop_scroll / desktop_drag 的窗口截图坐标（左上角 0,0）操作，文字输入用 desktop_type / desktop_key。');
       lines.push('请核对当前截图确认刚才操作的结果；继续时以最新截图为准，不要重复盲点同一位置。');
     }
     return lines.join('\n');
@@ -1925,17 +1936,27 @@ function sampleObservationImage(obs) {
   try {
     const src = obs && obs.meta ? String(obs.meta.rawPath || obs.meta.path || '') : '';
     if (!src || !nativeImage) return null;
-    const img = nativeImage.createFromPath(src);
+    let img = nativeImage.createFromPath(src);
     if (!img || img.isEmpty()) return null;
-    const resized = img.resize({
-      width: observationDiff.SAMPLE_WIDTH,
-      height: observationDiff.SAMPLE_HEIGHT,
-      quality: 'good',
-    });
-    if (!resized || resized.isEmpty()) return null;
-    const size = resized.getSize();
-    const bitmap = resized.toBitmap({ scaleFactor: 1 });
-    return observationDiff.sampleLumaFromBitmap(bitmap, size.width, size.height);
+    const original = img.getSize();
+    if (!(original.width > 0) || !(original.height > 0)) return null;
+    const maxEdge = Math.max(original.width, original.height);
+    const limit = Math.max(64, Number(observationDiff.MAX_SAMPLE_EDGE) || 1280);
+    if (maxEdge > limit) {
+      const factor = limit / maxEdge;
+      img = img.resize({
+        width: Math.max(1, Math.round(original.width * factor)),
+        height: Math.max(1, Math.round(original.height * factor)),
+        quality: 'good',
+      });
+      if (!img || img.isEmpty()) return null;
+    }
+    const size = img.getSize();
+    if (!(size.width > 0) || !(size.height > 0)) return null;
+    const bitmap = img.toBitmap({ scaleFactor: 1 });
+    const sample = observationDiff.sampleLumaFromBitmap(bitmap, size.width, size.height);
+    if (!sample) return null;
+    return { sample, size: { width: size.width, height: size.height } };
   } catch (_) {
     return null;
   }
@@ -1947,12 +1968,14 @@ function buildObservationLocalState(obs) {
   const elements = Array.isArray(obs.elements) ? obs.elements : (Array.isArray(obs.meta.elements) ? obs.meta.elements : []);
   // Linux 的截图编号是本地检测叠加层，不是真实控件状态；避免编号重排误判为控件变化。
   const semanticElements = elements.filter((e) => e && e.source !== 'linux-numbering');
+  const sampled = sampleObservationImage(obs);
   return observationDiff.buildObservationState({
     scope: obs.fullScreen ? 'full' : 'window',
     window: w,
     foreground: obs.foreground || {},
     elements: semanticElements,
-    imageSample: sampleObservationImage(obs),
+    imageSample: sampled ? sampled.sample : null,
+    sampleSize: sampled ? sampled.size : null,
     imageSize: { width: obs.meta.width, height: obs.meta.height },
   });
 }
@@ -1975,7 +1998,7 @@ function observationFingerprint(obs) {
 
 function buildRepeatActionWarning(repeatCount) {
   const attempts = Math.min(repeatCount + 1, 9);
-  return `\n[系统提示：连续第 ${attempts} 次执行相同桌面动作后界面没有变化，动作可能未生效或目标已移动。不要重复同一动作；请先用最新观察中的 element_id 改走语义控件或快捷键，或重新 desktop_observe 后换一个目标/方案。]`;
+  return `\n[系统提示：连续第 ${attempts} 次执行相同桌面动作后，本地观察未发现界面变化。不要继续重复同一动作；请根据最新截图核对，必要时改用其他编号目标、快捷键或重新 desktop_observe 后换一个方案。]`;
 }
 
 async function runApiTurn(job, messages, imageCount = 0) {
@@ -2176,7 +2199,7 @@ async function runApiTurn(job, messages, imageCount = 0) {
           }
           obs = batchState.fullShot
             ? buildFullScreenObservation(batchState.fullShot)
-            : await captureAutomationObservation(executor, batchState.obs);
+            : await captureAutomationObservation(executor, batchState.obs, job.controller ? job.controller.signal : null);
         }
       } finally {
         if (needsDesktopTools) setAutomationOverlayPassThrough(false);

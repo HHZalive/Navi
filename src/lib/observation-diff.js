@@ -1,16 +1,19 @@
 'use strict';
 
 /**
- * 本地结果核验：比较动作前后的窗口状态、控件状态与截图画面采样。
- * 这里的结论只作为给模型的观察提示，不替代截图，也不判断任务是否成功。
+ * 本地结果核验：比较动作前后的窗口状态、控件状态与截图局部画面变化。
+ * 这里的结论只作为给模型的观察线索，不替代当前截图，也不判断动作是否成功。
  */
 
 const crypto = require('crypto');
 
-const SAMPLE_WIDTH = 64;
-const SAMPLE_HEIGHT = 36;
-const PIXEL_CHANGE_THRESHOLD = 12;
-const IMAGE_CHANGE_RATIO = 0.002;
+// 采样图最长边上限：尽量保留原始分辨率，避免小复选框/小图标在缩略图里消失。
+const MAX_SAMPLE_EDGE = 1280;
+// 局部块差分：16×16 块内统计明显变化像素数与最大/平均差异。
+const BLOCK_SIZE = 16;
+const PIXEL_CHANGE_THRESHOLD = 16;
+const LOCAL_BLOCK_MIN_DIFF = 24;
+const LOCAL_MIN_CHANGED_PIXELS = 4;
 
 function sampleLumaFromBitmap(bitmap, width, height) {
   const w = Math.round(Number(width));
@@ -34,7 +37,7 @@ function normalizeBounds(bounds) {
   return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
 }
 
-function normalizeElement(el, index, seen) {
+function normalizeElement(el, seen) {
   if (!el || typeof el !== 'object') return null;
   const type = String(el.type || '控件').trim();
   const name = String(el.name || '').trim();
@@ -81,10 +84,17 @@ function buildObservationState(input = {}) {
   const seen = new Map();
   const elements = (Array.isArray(input.elements) ? input.elements : [])
     .slice(0, 120)
-    .map((el) => normalizeElement(el, 0, seen))
+    .map((el) => normalizeElement(el, seen))
     .filter(Boolean);
   const imageSize = normalizeSize(input.imageSize);
-  const imageSample = Buffer.isBuffer(input.imageSample) ? input.imageSample : null;
+  const rawSample = Buffer.isBuffer(input.imageSample) ? input.imageSample : null;
+  let sampleSize = normalizeSize(input.sampleSize || input.imageSampleSize);
+  if (!sampleSize && imageSize && rawSample && rawSample.length === imageSize.width * imageSize.height) {
+    sampleSize = imageSize;
+  }
+  const imageSample = rawSample && sampleSize && rawSample.length === sampleSize.width * sampleSize.height
+    ? rawSample
+    : null;
   const signaturePayload = {
     scope,
     window: {
@@ -94,6 +104,7 @@ function buildObservationState(input = {}) {
     },
     foreground: scope === 'full' ? foreground : null,
     imageSize: imageSize ? [imageSize.width, imageSize.height] : null,
+    sampleSize: sampleSize ? [sampleSize.width, sampleSize.height] : null,
     elements: elements.map((e) => [e.type, e.name, e.automationId, e.value, e.enabled, e.focused, e.bounds]),
     image: imageSample ? crypto.createHash('sha1').update(imageSample).digest('hex') : '',
   };
@@ -104,6 +115,7 @@ function buildObservationState(input = {}) {
     foreground,
     elements,
     imageSize,
+    sampleSize,
     imageSample,
     signature,
   };
@@ -119,29 +131,121 @@ function compareImages(prev, next) {
     changed: false,
     dimensionChanged,
     changedRatio: 0,
+    changedPixelCount: 0,
+    changedBlocks: 0,
+    totalBlocks: 0,
+    changedBlockRatio: 0,
+    changedBBox: null,
+    changedArea: 0,
+    maxLocalDiff: 0,
+    maxBlockMeanDiff: 0,
     meanAbsDiff: 0,
     sampleCount: 0,
+    blockSize: BLOCK_SIZE,
     previousSize: prevSize,
     nextSize,
+    previousSampleSize: prev.sampleSize || null,
+    nextSampleSize: next.sampleSize || null,
   };
-  if (!prev.imageSample || !next.imageSample || prev.imageSample.length !== next.imageSample.length) {
-    return base;
+  const prevSample = prev.imageSample;
+  const nextSample = next.imageSample;
+  const pSize = prev.sampleSize || null;
+  const nSize = next.sampleSize || null;
+  if (!prevSample || !nextSample || !pSize || !nSize) return base;
+  if (pSize.width !== nSize.width || pSize.height !== nSize.height) {
+    return { ...base, dimensionChanged: true };
   }
-  const total = prev.imageSample.length;
-  if (!total) return base;
-  let changedCount = 0;
+  const w = pSize.width;
+  const h = pSize.height;
+  const total = w * h;
+  if (prevSample.length !== total || nextSample.length !== total) return base;
+
+  const bw = Math.ceil(w / BLOCK_SIZE);
+  const bh = Math.ceil(h / BLOCK_SIZE);
+  const totalBlocks = bw * bh;
+  const blockChangedPixels = new Uint16Array(totalBlocks);
+  const blockMax = new Uint16Array(totalBlocks);
+  const blockSum = new Uint32Array(totalBlocks);
+  const pixelBlock = new Uint16Array(totalBlocks);
+  for (let by = 0; by < bh; by += 1) {
+    const y0 = by * BLOCK_SIZE;
+    const y1 = Math.min(h, y0 + BLOCK_SIZE);
+    for (let bx = 0; bx < bw; bx += 1) {
+      const x0 = bx * BLOCK_SIZE;
+      const x1 = Math.min(w, x0 + BLOCK_SIZE);
+      pixelBlock[by * bw + bx] = (x1 - x0) * (y1 - y0);
+    }
+  }
+
   let diffSum = 0;
-  for (let i = 0; i < total; i += 1) {
-    const diff = Math.abs(prev.imageSample[i] - next.imageSample[i]);
-    diffSum += diff;
-    if (diff > PIXEL_CHANGE_THRESHOLD) changedCount += 1;
+  let changedPixelCount = 0;
+  let maxLocalDiff = 0;
+  for (let y = 0; y < h; y += 1) {
+    const by = Math.floor(y / BLOCK_SIZE);
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const i = row + x;
+      let diff = prevSample[i] - nextSample[i];
+      if (diff < 0) diff = -diff;
+      diffSum += diff;
+      if (diff <= PIXEL_CHANGE_THRESHOLD) continue;
+      changedPixelCount += 1;
+      const b = by * bw + Math.floor(x / BLOCK_SIZE);
+      blockChangedPixels[b] += 1;
+      blockSum[b] += diff;
+      if (diff > blockMax[b]) blockMax[b] = diff;
+      if (diff > maxLocalDiff) maxLocalDiff = diff;
+    }
   }
-  const ratio = changedCount / total;
+
+  let changedBlocks = 0;
+  let maxBlockMeanDiff = 0;
+  let minBx = bw;
+  let minBy = bh;
+  let maxBx = -1;
+  let maxBy = -1;
+  for (let by = 0; by < bh; by += 1) {
+    for (let bx = 0; bx < bw; bx += 1) {
+      const b = by * bw + bx;
+      const count = pixelBlock[b] || 1;
+      const mean = blockSum[b] / count;
+      if (mean > maxBlockMeanDiff) maxBlockMeanDiff = mean;
+      const flagged = blockChangedPixels[b] >= 2 && blockMax[b] >= LOCAL_BLOCK_MIN_DIFF;
+      if (!flagged) continue;
+      changedBlocks += 1;
+      if (bx < minBx) minBx = bx;
+      if (bx > maxBx) maxBx = bx;
+      if (by < minBy) minBy = by;
+      if (by > maxBy) maxBy = by;
+    }
+  }
+
+  let changedBBox = null;
+  let changedArea = 0;
+  if (changedBlocks > 0) {
+    const x0 = minBx * BLOCK_SIZE;
+    const y0 = minBy * BLOCK_SIZE;
+    const x1 = Math.min(w, (maxBx + 1) * BLOCK_SIZE);
+    const y1 = Math.min(h, (maxBy + 1) * BLOCK_SIZE);
+    changedBBox = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    changedArea = changedBBox.width * changedBBox.height;
+  }
+  const changed = changedBlocks > 0
+    && changedPixelCount >= LOCAL_MIN_CHANGED_PIXELS
+    && maxLocalDiff >= LOCAL_BLOCK_MIN_DIFF;
   return {
     ...base,
     available: true,
-    changed: ratio >= IMAGE_CHANGE_RATIO,
-    changedRatio: ratio,
+    changed,
+    changedRatio: changedPixelCount / total,
+    changedPixelCount,
+    changedBlocks: changed ? changedBlocks : 0,
+    totalBlocks,
+    changedBlockRatio: changed ? changedBlocks / totalBlocks : 0,
+    changedBBox: changed ? changedBBox : null,
+    changedArea: changed ? changedArea : 0,
+    maxLocalDiff: changed ? maxLocalDiff : 0,
+    maxBlockMeanDiff: changed ? maxBlockMeanDiff : 0,
     meanAbsDiff: diffSum / total,
     sampleCount: total,
   };
@@ -245,7 +349,9 @@ function diffObservationStates(prev, next) {
     signals.push(`目标画面尺寸变化（${sizeLabel(image.previousSize)} → ${sizeLabel(image.nextSize)}）`);
   }
   if (image.available && image.changed) {
-    signals.push(`截图画面发生变化（约 ${(image.changedRatio * 100).toFixed(1)}% 采样像素）`);
+    const box = image.changedBBox || { width: 0, height: 0 };
+    const areaRatio = image.sampleCount > 0 ? (image.changedArea / image.sampleCount) : 0;
+    signals.push(`截图画面发生变化（局部最大差异 ${image.maxLocalDiff}，变化区域约 ${box.width}×${box.height} 像素，占画面约 ${(areaRatio * 100).toFixed(1)}%）`);
   }
 
   return {
@@ -263,26 +369,27 @@ function buildLocalResultHint(diff, options = {}) {
   if (!options.hasMutation) return '';
   if (!diff || !diff.compared) {
     if (diff && diff.scopeChanged) {
-      return '\n[本地变化核验：观察范围在窗口与全屏之间切换，无法直接比较动作前后的画面；请以当前截图和控件状态为准。]';
+      return '\n[本地变化核验：观察范围在窗口与全屏之间切换，本次无法直接比较动作前后的画面；请以当前截图和窗口状态为准。]';
     }
-    return '\n[本地变化核验：缺少上一帧观察，无法比较本次动作前后的变化；请直接以当前截图和控件状态为准。]';
+    return '\n[本地变化核验：缺少上一帧观察，无法比较本次动作前后的变化；请直接以当前截图判断。]';
   }
   if (diff.changed) {
     const parts = diff.signals.slice(0, 4);
     const extra = diff.inconclusive ? '（截图像素核验不可用，仅有上述状态变化）' : '';
-    return `\n[本地变化核验：检测到${parts.join('；')}${extra}。这只能说明界面发生了变化，不能证明目标操作已经成功；请结合当前截图和控件状态核对。若确认符合预期，直接继续下一步或汇报，不要仅为复查重复调用 desktop_observe；若不符合预期，按新画面调整策略。]`;
+    return `\n[本地变化核验：检测到${parts.join('；')}${extra}。这只说明界面出现了变化，不能证明目标操作已经成功；请结合当前截图判断下一步。]`;
   }
   if (diff.inconclusive) {
-    return '\n[本地变化核验：未检测到窗口标题/焦点或控件状态变化，但截图像素核验不可用，无法确认画面是否变化；请直接以当前截图和控件状态核对，不要重复盲点同一动作。]';
+    return '\n[本地变化核验：本次本地核验不完整（截图像素核验不可用），无法确认画面是否变化；请直接根据当前截图判断。]';
   }
-  return '\n[本地变化核验：与上一次观察相比，未检测到窗口标题/焦点、控件状态或截图画面变化。刚执行的动作可能未生效、点偏、被遮挡，或界面尚未完成刷新/结果本来没有可见变化；不要立刻重复同一动作，请先核对当前截图，必要时重新 desktop_observe 后再换策略（换目标/控件/快捷键/坐标）。]';
+  return '\n[本地变化核验：本次本地粗粒度对比未发现明显画面或窗口状态变化。这只说明本地比较没有捕捉到差异，不代表操作一定失败；请直接根据当前截图判断界面是否已按预期变化，再决定下一步。]';
 }
 
 module.exports = {
-  SAMPLE_WIDTH,
-  SAMPLE_HEIGHT,
+  MAX_SAMPLE_EDGE,
+  BLOCK_SIZE,
   PIXEL_CHANGE_THRESHOLD,
-  IMAGE_CHANGE_RATIO,
+  LOCAL_BLOCK_MIN_DIFF,
+  LOCAL_MIN_CHANGED_PIXELS,
   sampleLumaFromBitmap,
   buildObservationState,
   diffObservationStates,

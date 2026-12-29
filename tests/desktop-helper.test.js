@@ -181,6 +181,35 @@ async function run() {
     const shifted = makeOpaqueRegion(1000, 800, { x: 4, y: 6, width: 200, height: 150 });
     const rShift = runOpaqueBounds(shifted, 1000, 800);
     check(JSON.stringify(rShift) === JSON.stringify([4, 6, 203, 155]), '左上角偏移超过 2px 时保留真实包围盒（不误判为可缩放）');
+    const faintAlpha = Buffer.alloc(1000 * 800 * 4);
+    for (let y = 10; y < 60; y += 1) {
+      for (let x = 10; x < 60; x += 1) faintAlpha[(y * 1000 + x) * 4 + 3] = 8;
+    }
+    check(JSON.stringify(runOpaqueBounds(faintAlpha, 1000, 800)) === JSON.stringify([-1, -1, -1, -1]), '低 alpha 噪点（<16）不视为不透明内容，避免误判可绘制区域');
+  }
+
+  // 原始句柄查询不要求标题；对外窗口列表过滤无标题；SelfPid 排除开发态 electron.exe 等自身进程窗口。
+  {
+    const script = [
+      '$ErrorActionPreference = "Stop"',
+      'Add-Type -AssemblyName System.Windows.Forms',
+      `$null = [System.Reflection.Assembly]::Load([System.IO.File]::ReadAllBytes('${DLL.replace(/'/g, "''")}'))`,
+      '$f = New-Object System.Windows.Forms.Form',
+      '$f.Text = ""; $f.Width = 260; $f.Height = 120; $f.StartPosition = "Manual"; $f.Left = 40; $f.Top = 40',
+      '$f.Show(); [System.Windows.Forms.Application]::DoEvents()',
+      '$raw = [NaviInput]::GetWindowInfo([long]$f.Handle)',
+      '$find = [NaviInput]::FindWindowById([long]$f.Handle)',
+      '$listed = @([NaviInput]::ListWindows($true) | Where-Object { $_.Handle -eq $f.Handle }).Count',
+      '[NaviInput]::SelfPid = $PID',
+      '$selfListed = @([NaviInput]::ListWindows($false) | Where-Object { $_.Pid -eq $PID }).Count',
+      'Write-Output ("raw={0};rawTitle={1};find={2};listed={3};selfListed={4}" -f ($null -ne $raw), ([string]$raw.Title).Length, ($null -ne $find), $listed, $selfListed)',
+      '$f.Close()',
+    ].join('; ');
+    const res = spawnSync(PS, ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+      encoding: 'utf8', timeout: 20000, windowsHide: false,
+    });
+    const out = String(res.stdout || '').trim().split(/\r?\n/).pop() || '';
+    check(res.status === 0 && out === 'raw=True;rawTitle=0;find=True;listed=0;selfListed=0', `无标题可见窗口可由原始句柄查询，但不进入对外窗口列表；SelfPid 排除自身进程窗口（${out || (res.stderr || '').trim()}）`);
   }
 
   if (process.platform !== 'win32') {
@@ -259,8 +288,28 @@ async function run() {
     const observeAfterType = await helper.request({ cmd: 'observe', title: 'Navi Helper Test Window' }, 25000);
     check(observeAfterType.elements.some((e) => e.type === 'Edit' && String(e.value || '').includes('TYPED')), '键盘注入文字后观察读回新内容');
 
+    // 未给 element_id 时：type/key 默认发给真实前台焦点，显式 hwnd 必须校验并聚焦目标窗口，不再一律拉回旧观察窗口。
+    const focusedAfterType = observeAfterType.elements.find((e) => e.type === 'Edit' && /testInput/.test(`${e.name} ${e.automationId}`))
+      || observeAfterType.elements.find((e) => e.type === 'Edit');
+    let latestObs = observeAfterType;
+    if (focusedAfterType) {
+      const noEidType = await helper.request({ cmd: 'type', hwnd: firstHwnd, text: ' HWND_OK' }, 20000);
+      check(noEidType.ok === true, 'type 无 element_id 时可显式传 window_id/hwnd 聚焦目标窗口输入');
+      const keyRes = await helper.request({ cmd: 'key', hwnd: firstHwnd, keys: 'End' }, 10000);
+      check(keyRes.ok === true, 'key 可透传显式 window_id/hwnd 并聚焦目标窗口');
+      const observeAfterHwnd = await helper.request({ cmd: 'observe', title: 'Navi Helper Test Window' }, 25000);
+      latestObs = observeAfterHwnd;
+      check(observeAfterHwnd.elements.some((e) => e.type === 'Edit' && String(e.value || '').includes('HWND_OK')), '显式 window_id 输入内容写入目标窗口控件');
+      const fgType = await helper.request({ cmd: 'type', text: ' FG_OK' }, 20000);
+      check(fgType.ok === true, 'type 未传 element_id/window_id 时直接向当前真实前台焦点输入');
+      const badHwndType = await helper.request({ cmd: 'type', hwnd: 2147480001, text: 'X' }, 10000);
+      check(badHwndType.ok === false && badHwndType.error === 'window_not_found', 'type 显式传入无效 hwnd 时返回 window_not_found');
+      const badHwndKey = await helper.request({ cmd: 'key', hwnd: 2147480001, keys: 'Enter' }, 10000);
+      check(badHwndKey.ok === false && badHwndKey.error === 'window_not_found', 'key 显式传入无效 hwnd 时返回 window_not_found');
+    }
+
     if (pwEl) {
-      const thirdPw = observeAfterType.elements.find((e) => e.type === 'Edit' && /pwInput|密码|Password/.test(`${e.name} ${e.automationId}`));
+      const thirdPw = latestObs.elements.find((e) => e.type === 'Edit' && /pwInput|密码|Password/.test(`${e.name} ${e.automationId}`));
       if (thirdPw) {
         const pwRes = await helper.request({ cmd: 'set_value', elementId: thirdPw.id, value: 'changed' }, 20000);
         check(pwRes.ok === false && (pwRes.error === 'set_value_unverified' || pwRes.error === 'element_readonly') && pwRes.verified !== true, '密码框无法读回真实值时不返回假成功（set_value_unverified / element_readonly）');

@@ -26,15 +26,25 @@ function electronApi() {
   return null;
 }
 
-function runCmd(cmd, args, { timeoutMs = 4000, maxBuffer = 2 * 1024 * 1024 } = {}) {
+function runCmd(cmd, args, { timeoutMs = 4000, maxBuffer = 2 * 1024 * 1024, signal = null } = {}) {
   return new Promise((resolve) => {
+    if (signal && signal.aborted) {
+      resolve({ ok: false, code: 1, stdout: '', stderr: '', error: 'aborted', aborted: true });
+      return;
+    }
     try {
-      execFile(cmd, args, {
+      const opts = {
         timeout: timeoutMs,
         maxBuffer,
         encoding: 'utf8',
         env: { ...process.env, LC_ALL: 'C' },
-      }, (err, stdout, stderr) => {
+      };
+      if (signal) opts.signal = signal;
+      execFile(cmd, args, opts, (err, stdout, stderr) => {
+        if (signal && signal.aborted) {
+          resolve({ ok: false, code: 1, stdout: '', stderr: '', error: 'aborted', aborted: true });
+          return;
+        }
         resolve({
           ok: !err,
           code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),
@@ -44,7 +54,7 @@ function runCmd(cmd, args, { timeoutMs = 4000, maxBuffer = 2 * 1024 * 1024 } = {
         });
       });
     } catch (err) {
-      resolve({ ok: false, code: 1, stdout: '', stderr: '', error: String(err && err.message ? err.message : err) });
+      resolve({ ok: false, code: 1, stdout: '', stderr: '', error: signal && signal.aborted ? 'aborted' : String(err && err.message ? err.message : err), aborted: Boolean(signal && signal.aborted) });
     }
   });
 }
@@ -394,8 +404,8 @@ function computeNativeWindowCrop(cap, targetBounds, imageSize) {
   };
 }
 
-async function captureWithImport(outPath, timeoutMs) {
-  const res = await runCmd('import', ['-silent', '-window', 'root', outPath], { timeoutMs: Math.min(timeoutMs, 8000) });
+async function captureWithImport(outPath, timeoutMs, signal = null) {
+  const res = await runCmd('import', ['-silent', '-window', 'root', outPath], { timeoutMs: Math.min(timeoutMs, 8000), signal });
   if (!res.ok || !fs.existsSync(outPath) || fs.statSync(outPath).size === 0) return { ok: false, error: res.error || res.stderr || 'import 失败' };
   const displays = getDisplays();
   let width = 0;
@@ -418,7 +428,8 @@ async function captureWithImport(outPath, timeoutMs) {
   return makeImportCaptureResult(outPath, { width, height }, displays.length || 1);
 }
 
-async function captureDesktopToFile(outPath, { timeoutMs = 8000 } = {}) {
+async function captureDesktopToFile(outPath, { timeoutMs = 8000, signal = null } = {}) {
+  if (signal && signal.aborted) return { ok: false, error: 'aborted', aborted: true };
   try { fs.mkdirSync(path.dirname(outPath), { recursive: true }); } catch (_) { /* ignore */ }
   let lastError = '';
   try {
@@ -428,10 +439,12 @@ async function captureDesktopToFile(outPath, { timeoutMs = 8000 } = {}) {
   } catch (err) {
     lastError = String(err && err.message ? err.message : err);
   }
+  if (signal && signal.aborted) return { ok: false, error: 'aborted', aborted: true };
   try {
-    const fb = await captureWithImport(outPath, timeoutMs);
+    const fb = await captureWithImport(outPath, timeoutMs, signal);
     if (fb.ok) return fb;
     lastError = lastError ? `${lastError}; ${fb.error}` : (fb.error || '');
+    if (fb.aborted) return { ok: false, error: 'aborted', aborted: true };
   } catch (err) {
     lastError = lastError ? `${lastError}; ${err.message}` : String(err && err.message ? err.message : err);
   }
@@ -458,13 +471,16 @@ function isOwnWindow(d) {
   return false;
 }
 
-async function getWindowDetails(id) {
+async function getWindowDetails(id, options = {}) {
+  const signal = options && options.signal ? options.signal : null;
   const winId = String(id);
-  const [geoRes, nameRes, pidRes] = await Promise.all([
-    runCmd('xdotool', ['getwindowgeometry', '--shell', winId], { timeoutMs: 2500 }),
-    runCmd('xdotool', ['getwindowname', winId], { timeoutMs: 2500 }),
-    runCmd('xdotool', ['getwindowpid', winId], { timeoutMs: 2500 }),
+  const [geoRes, nameRes, pidRes, propRes] = await Promise.all([
+    runCmd('xdotool', ['getwindowgeometry', '--shell', winId], { timeoutMs: 2500, signal }),
+    runCmd('xdotool', ['getwindowname', winId], { timeoutMs: 2500, signal }),
+    runCmd('xdotool', ['getwindowpid', winId], { timeoutMs: 2500, signal }),
+    runCmd('xprop', ['-id', winId, 'WM_CLASS', '_NET_WM_WINDOW_TYPE', '_NET_WM_STATE'], { timeoutMs: 2000, signal }),
   ]);
+  if (signal && signal.aborted) return null;
   if (!geoRes.ok) return null;
   const geo = parseShellAssignments(geoRes.stdout);
   const x = Number(geo.X);
@@ -474,75 +490,98 @@ async function getWindowDetails(id) {
   if (![x, y, width, height].every(Number.isFinite)) return null;
   const pid = pidRes.ok ? Number(String(pidRes.stdout).trim()) : 0;
   let title = nameRes.ok ? String(nameRes.stdout).replace(/\r?\n$/, '') : '';
-  const [classRes, typeRes, stateRes] = await Promise.all([
-    runCmd('xprop', ['-id', winId, 'WM_CLASS'], { timeoutMs: 2000 }),
-    runCmd('xprop', ['-id', winId, '_NET_WM_WINDOW_TYPE'], { timeoutMs: 2000 }),
-    runCmd('xprop', ['-id', winId, '_NET_WM_STATE'], { timeoutMs: 2000 }),
-  ]);
-  if (!title.trim() && classRes.ok) title = parseWmClass(classRes.stdout);
+  const propOut = propRes.ok ? propRes.stdout : '';
+  const className = propRes.ok ? parseWmClass(propOut) : '';
+  if (!title.trim() && propRes.ok) title = className;
   return {
     id: Number(winId),
     title: title.trim(),
     pid: Number.isFinite(pid) ? pid : 0,
     processName: readProcName(pid),
-    className: classRes.ok ? parseWmClass(classRes.stdout) : '',
+    className,
     nativeRect: { x, y, width, height },
-    isDialog: typeRes.ok && /_NET_WM_WINDOW_TYPE_DIALOG/.test(typeRes.stdout),
-    minimized: stateRes.ok && /_NET_WM_STATE_HIDDEN/.test(stateRes.stdout),
+    isDialog: /(^|\n)_NET_WM_WINDOW_TYPE\([^)]*\)\s*=\s*[^\n]*_NET_WM_WINDOW_TYPE_DIALOG/.test(propOut),
+    minimized: /(^|\n)_NET_WM_STATE\([^)]*\)\s*=\s*[^\n]*_NET_WM_STATE_HIDDEN/.test(propOut),
   };
 }
 
-async function getActiveWindowId() {
-  const res = await runCmd('xdotool', ['getactivewindow'], { timeoutMs: 2000 });
+async function getActiveWindowId(signal = null) {
+  const res = await runCmd('xdotool', ['getactivewindow'], { timeoutMs: 2000, signal });
   if (!res.ok) return 0;
   const id = Number(String(res.stdout).trim());
   return Number.isFinite(id) && id > 0 ? id : 0;
 }
 
-async function getFocusedWindowId() {
-  const res = await runCmd('xdotool', ['getwindowfocus'], { timeoutMs: 2000 });
+async function getFocusedWindowId(signal = null) {
+  const res = await runCmd('xdotool', ['getwindowfocus'], { timeoutMs: 2000, signal });
   if (!res.ok) return 0;
   const id = Number(String(res.stdout).trim());
   return Number.isFinite(id) && id > 0 ? id : 0;
 }
 
-async function listVisibleWindowIds() {
-  const ids = new Set();
-  // EWMH 堆叠顺序：列表末尾是最上层窗口。优先使用它，便于排除 Navi 后选到最上面的其他窗口。
-  const stackRes = await runCmd('xprop', ['-root', '_NET_CLIENT_LIST_STACKING'], { timeoutMs: 2000 });
-  if (stackRes.ok) {
-    const m = /#\s*(.+)$/m.exec(stackRes.stdout);
-    if (m) {
-      for (const tok of m[1].split(',').map((s) => s.trim())) {
-        if (/^\d+$/.test(tok)) ids.add(Number(tok));
-      }
-    }
+function parseWindowIdsFromProp(stdout) {
+  const ids = [];
+  const m = /#\s*(.+)$/m.exec(String(stdout || ''));
+  if (!m) return ids;
+  for (const tok of m[1].split(',').map((s) => s.trim())) {
+    if (/^\d+$/.test(tok)) ids.push(Number(tok));
   }
-  // EWMH 窗口列表（有窗口管理器时最可靠）。
-  const rootRes = await runCmd('xprop', ['-root', '_NET_CLIENT_LIST'], { timeoutMs: 2000 });
-  if (rootRes.ok) {
-    const m = /#\s*(.+)$/m.exec(rootRes.stdout);
-    if (m) {
-      for (const tok of m[1].split(',').map((s) => s.trim())) {
-        if (/^\d+$/.test(tok)) ids.add(Number(tok));
-      }
-    }
-  }
-  // xdotool 搜索作为补充（无窗口管理器时只有它可用）。
-  const sRes = await runCmd('xdotool', ['search', '--onlyvisible', '--name', '.*'], { timeoutMs: 2500 });
-  if (sRes.ok) {
-    for (const id of parseWindowListFromSearch(sRes.stdout)) ids.add(id);
-  }
-  return [...ids];
+  return ids;
 }
 
-async function listX11Windows() {
-  const activeId = await getActiveWindowId();
-  const ids = await listVisibleWindowIds();
+async function getClientWindowIds(options = {}) {
+  const signal = options && options.signal ? options.signal : null;
+  const [stackRes, rootRes] = await Promise.all([
+    runCmd('xprop', ['-root', '_NET_CLIENT_LIST_STACKING'], { timeoutMs: 2000, signal }),
+    runCmd('xprop', ['-root', '_NET_CLIENT_LIST'], { timeoutMs: 2000, signal }),
+  ]);
+  if (signal && signal.aborted) return [];
+  const ids = [];
+  const seen = new Set();
+  const add = (list) => {
+    for (const id of list) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+    }
+  };
+  if (stackRes.ok) add(parseWindowIdsFromProp(stackRes.stdout));
+  if (rootRes.ok) add(parseWindowIdsFromProp(rootRes.stdout));
+  if (!ids.length) {
+    const sRes = await runCmd('xdotool', ['search', '--onlyvisible', '--name', '.*'], { timeoutMs: 2500, signal });
+    if (sRes.ok) add(parseWindowListFromSearch(sRes.stdout));
+  }
+  return ids;
+}
+
+async function listVisibleWindowIds(options = {}) {
+  return getClientWindowIds(options);
+}
+
+async function listX11Windows(options = {}) {
+  const signal = options && options.signal ? options.signal : null;
+  const activeId = await getActiveWindowId(signal);
+  const ids = await listVisibleWindowIds({ signal });
+  if (signal && signal.aborted) return [];
+  const candidates = ids.slice(0, 80);
+  const results = new Array(candidates.length);
+  let cursor = 0;
+  const workerCount = Math.min(8, candidates.length);
+  const worker = async () => {
+    while (true) {
+      if (signal && signal.aborted) return;
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= candidates.length) return;
+      const d = await getWindowDetails(candidates[idx], { signal });
+      if (d) results[idx] = d;
+    }
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (signal && signal.aborted) return [];
   const windows = [];
-  for (let i = 0; i < ids.length && windows.length < 60; i += 1) {
-    const id = ids[i];
-    const d = await getWindowDetails(id);
+  for (let i = 0; i < results.length; i += 1) {
+    const d = results[i];
     if (!d) continue;
     if (isOwnWindow(d)) continue;
     if (d.nativeRect.width < 40 || d.nativeRect.height < 40) continue;
@@ -567,19 +606,21 @@ async function listX11Windows() {
     return b._stack - a._stack;
   });
   for (const w of windows) delete w._stack;
-  return windows;
+  return windows.slice(0, 60);
 }
 
-async function getActiveWindowInfo() {
-  const id = await getActiveWindowId();
+async function getActiveWindowInfo(options = {}) {
+  const signal = options && options.signal ? options.signal : null;
+  const id = await getActiveWindowId(signal);
   if (id) {
-    const d = await getWindowDetails(id);
+    const d = await getWindowDetails(id, { signal });
     if (d && !isOwnWindow(d)) return d;
   }
+  if (signal && signal.aborted) return null;
   // 当前前台是 Navi 自身或拿不到活动窗口：退回最上层的非 Navi 可见窗口。
-  const ids = await listVisibleWindowIds();
+  const ids = await listVisibleWindowIds({ signal });
   for (let i = ids.length - 1; i >= 0; i -= 1) {
-    const d = await getWindowDetails(ids[i]);
+    const d = await getWindowDetails(ids[i], { signal });
     if (!d || isOwnWindow(d)) continue;
     if (d.minimized) continue;
     if (d.nativeRect.width < 40 || d.nativeRect.height < 40) continue;
@@ -649,6 +690,7 @@ module.exports = {
   getDisplays,
   getActiveWindowId,
   getFocusedWindowId,
+  getClientWindowIds,
   getWindowDetails,
   pickSourceForDisplay,
   blitBitmap,

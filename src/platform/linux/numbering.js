@@ -38,53 +38,255 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-// 逐行找强对比水平边缘段，按纵向重叠把相邻行合并成候选框。
-function detectRegions(pixels, width, height) {
+// 连通域边缘 -> 封闭矩形候选：从颜色边界连通域的外接框识别实心按钮、图标按钮、带边框/阴影按钮、输入框等。
+function edgePixel(pixels, width, height, x, y) {
+  // 已废弃占位，保留函数名避免外部误用；实际边缘图在 detectRegions 内联构建。
+  return false;
+}
+
+function detectRegions(pixels, width, height, options = {}) {
   if (!validPixels(pixels, width, height)) return [];
-  const rows = [];
-  let active = [];
-  for (let y = 0; y < height; y += 1) {
-    const next = [];
-    let start = -1;
-    let end = -1;
-    let edges = 0;
-    const flush = () => {
-      if (edges < 2) return;
-      const prev = active.find((b) => start <= b.right && end >= b.left && !next.includes(b));
-      if (prev) {
-        prev.left = Math.min(prev.left, start);
-        prev.right = Math.max(prev.right, end);
-        prev.bottom = y;
-        prev.edges += edges;
-        next.push(prev);
-      } else {
-        const box = { left: start, right: end, top: y, bottom: y, edges };
-        rows.push(box);
-        next.push(box);
+  const w = Math.round(Number(width));
+  const h = Math.round(Number(height));
+  const scale = clamp(Number(options.scaleFactor) || 1, 0.5, 4);
+  const total = w * h;
+  // 相邻像素颜色差超过阈值即标记为边缘。阈值兼顾浅色实心按钮/细阴影与纯色背景噪声。
+  const edge = new Uint8Array(total);
+  const isDiff = (i, j) => {
+    const db = Math.abs(pixels[i] - pixels[j]);
+    const dg = Math.abs(pixels[i + 1] - pixels[j + 1]);
+    const dr = Math.abs(pixels[i + 2] - pixels[j + 2]);
+    return Math.max(db, dg, dr) >= 12 || (db + dg + dr) >= 30;
+  };
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const p = row + x;
+      const i = p * 4;
+      if (x > 0 && isDiff(i, i - 4)) {
+        edge[p] = 1;
+        edge[p - 1] = 1;
       }
-    };
-    for (let x = 1, i = (y * width + 1) * 4; x < width; x += 1, i += 4) {
-      const gDiff = Math.abs(pixels[i + 1] - pixels[i - 3]);
-      const rDiff = Math.abs(pixels[i + 2] - pixels[i - 2]);
-      const bDiff = Math.abs(pixels[i] - pixels[i - 4]);
-      if (gDiff < 45 && rDiff < 65 && bDiff < 55) continue;
-      if (x - end > 10 || start < 0) {
-        flush();
-        start = x;
-        edges = 0;
+      if (y > 0 && isDiff(i, i - w * 4)) {
+        edge[p] = 1;
+        edge[p - w] = 1;
       }
-      edges += 1;
-      end = x;
     }
-    flush();
-    active = next;
-    if (rows.length > 4000) return [];
   }
-  return rows.filter((b) => {
-    const w = b.right - b.left;
-    const h = b.bottom - b.top;
-    return w >= 14 && w <= 240 && h >= 7 && h <= 36 && w > h * 1.25 && b.edges >= w && b.top >= 20;
-  });
+
+  // 8 连通域统计外接框（边缘是 2px 轮廓，8 连通可跨过圆角斜向连接）。
+  const visited = new Uint8Array(total);
+  const comps = [];
+  const stack = [];
+  const maxComps = 6000;
+  for (let start = 0; start < total; start += 1) {
+    if (!edge[start] || visited[start]) continue;
+    let minX = w;
+    let maxX = -1;
+    let minY = h;
+    let maxY = -1;
+    let count = 0;
+    visited[start] = 1;
+    stack.length = 0;
+    stack.push(start);
+    while (stack.length) {
+      const p = stack.pop();
+      const py = Math.floor(p / w);
+      const px = p - py * w;
+      count += 1;
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+      const x0 = px > 0 ? px - 1 : 0;
+      const x1 = px < w - 1 ? px + 1 : w - 1;
+      const y0 = py > 0 ? py - 1 : 0;
+      const y1 = py < h - 1 ? py + 1 : h - 1;
+      for (let ny = y0; ny <= y1; ny += 1) {
+        const nrow = ny * w;
+        for (let nx = x0; nx <= x1; nx += 1) {
+          const q = nrow + nx;
+          if (!edge[q] || visited[q]) continue;
+          visited[q] = 1;
+          stack.push(q);
+        }
+      }
+    }
+    if (count >= 4 && comps.length < maxComps) {
+      comps.push({ minX, maxX, minY, maxY, count });
+    }
+  }
+
+  const maxW = Math.round(720 * scale);
+  const maxH = Math.round(140 * scale);
+  const minW = Math.round(14 * scale);
+  const minH = Math.round(12 * scale);
+  const band = Math.max(2, Math.round(2 * scale));
+
+  // 计算四条边对边缘的覆盖率：真实矩形轮廓四边覆盖高；文字笔画、圆形图标和不规则图形覆盖低。
+  const metrics = new Array(comps.length);
+  for (let ci = 0; ci < comps.length; ci += 1) {
+    const c = comps[ci];
+    const bw = c.maxX - c.minX + 1;
+    const bh = c.maxY - c.minY + 1;
+    if (bw > maxW + 4 || bh > maxH + 4) continue;
+    let topHit = 0;
+    let bottomHit = 0;
+    let leftHit = 0;
+    let rightHit = 0;
+    const yTopEnd = Math.min(c.maxY, c.minY + band - 1);
+    const yBotStart = Math.max(c.minY, c.maxY - band + 1);
+    for (let x = c.minX; x <= c.maxX; x += 1) {
+      let t = 0;
+      let b = 0;
+      for (let y = c.minY; y <= yTopEnd; y += 1) {
+        if (edge[y * w + x]) { t = 1; break; }
+      }
+      for (let y = yBotStart; y <= c.maxY; y += 1) {
+        if (edge[y * w + x]) { b = 1; break; }
+      }
+      topHit += t;
+      bottomHit += b;
+    }
+    const xLeftEnd = Math.min(c.maxX, c.minX + band - 1);
+    const xRightStart = Math.max(c.minX, c.maxX - band + 1);
+    for (let y = c.minY; y <= c.maxY; y += 1) {
+      let l = 0;
+      let r = 0;
+      for (let x = c.minX; x <= xLeftEnd; x += 1) {
+        if (edge[y * w + x]) { l = 1; break; }
+      }
+      for (let x = xRightStart; x <= c.maxX; x += 1) {
+        if (edge[y * w + x]) { r = 1; break; }
+      }
+      leftHit += l;
+      rightHit += r;
+    }
+    const topCov = topHit / bw;
+    const bottomCov = bottomHit / bw;
+    const leftCov = leftHit / bh;
+    const rightCov = rightHit / bh;
+    const minCov = Math.min(topCov, bottomCov, leftCov, rightCov);
+    const avgCov = (topCov + bottomCov + leftCov + rightCov) / 4;
+    metrics[ci] = { bw, bh, minCov, avgCov };
+  }
+
+  // 文本行降权：低矩形度、同高且水平相邻的多个小连通域（文字笔画）成簇时剔除，避免占满 48 个名额。
+  const glyphIdx = [];
+  for (let ci = 0; ci < comps.length; ci += 1) {
+    const m = metrics[ci];
+    if (!m) continue;
+    const c = comps[ci];
+    if (m.bw <= Math.round(72 * scale) && m.bh <= Math.round(72 * scale)
+      && m.bh >= Math.round(4 * scale) && m.bw >= Math.round(2 * scale)
+      && m.minCov < 0.58) {
+      glyphIdx.push(ci);
+    }
+  }
+  const isText = new Uint8Array(comps.length);
+  const seenGlyph = new Uint8Array(glyphIdx.length);
+  for (let gi = 0; gi < glyphIdx.length; gi += 1) {
+    if (seenGlyph[gi]) continue;
+    const queue = [gi];
+    seenGlyph[gi] = 1;
+    const members = [];
+    while (queue.length) {
+      const cur = queue.pop();
+      members.push(glyphIdx[cur]);
+      const a = comps[glyphIdx[cur]];
+      const ah = a.maxY - a.minY + 1;
+      for (let gj = 0; gj < glyphIdx.length; gj += 1) {
+        if (seenGlyph[gj]) continue;
+        const b = comps[glyphIdx[gj]];
+        const bh = b.maxY - b.minY + 1;
+        const ratio = Math.min(ah, bh) / Math.max(ah, bh);
+        if (ratio < 0.5) continue;
+        const overlap = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) + 1;
+        if (overlap < Math.min(ah, bh) * 0.45) continue;
+        const gap = b.minX > a.maxX ? b.minX - a.maxX : (a.minX > b.maxX ? a.minX - b.maxX : 0);
+        if (gap > Math.max(6 * scale, 1.8 * Math.max(ah, bh))) continue;
+        seenGlyph[gj] = 1;
+        queue.push(gj);
+      }
+    }
+    if (members.length >= 3) {
+      let minX = w;
+      let maxX = -1;
+      const heights = [];
+      for (const idx of members) {
+        const c = comps[idx];
+        if (c.minX < minX) minX = c.minX;
+        if (c.maxX > maxX) maxX = c.maxX;
+        heights.push(c.maxY - c.minY + 1);
+      }
+      heights.sort((x, y) => x - y);
+      const medianH = heights[Math.floor(heights.length / 2)] || 1;
+      if (maxX - minX + 1 >= medianH * 2.2) {
+        for (const idx of members) isText[idx] = 1;
+      }
+    }
+  }
+
+  const boxes = [];
+  for (let ci = 0; ci < comps.length; ci += 1) {
+    if (isText[ci]) continue;
+    const c = comps[ci];
+    const m = metrics[ci];
+    if (!m) continue;
+    if (m.bw < minW || m.bh < minH || m.bw > maxW || m.bh > maxH) continue;
+    const aspect = m.bw / m.bh;
+    if (aspect < 0.25 || aspect > 24) continue;
+    // 四边都要有足够覆盖；圆角图标按钮的顶/底直边较短，阈值放宽到 0.42 再结合平均覆盖过滤不规则图形。
+    if (m.minCov < 0.42 || m.avgCov < 0.56) continue;
+    boxes.push({
+      left: c.minX,
+      right: c.maxX,
+      top: c.minY,
+      bottom: c.maxY,
+      edges: c.count,
+      pixelCount: c.count,
+      coverage: Number(m.avgCov.toFixed(3)),
+      minCoverage: Number(m.minCov.toFixed(3)),
+    });
+  }
+
+  // 去重合并：阴影/边框/焦点环会产生几乎重合的内外轮廓，合并成外接框；相邻按钮不会合并。
+  boxes.sort((a, b) => ((b.right - b.left + 1) * (b.bottom - b.top + 1)) - ((a.right - a.left + 1) * (a.bottom - a.top + 1)));
+  const merged = [];
+  for (const box of boxes) {
+    let mergedInto = null;
+    for (const kept of merged) {
+      const kh = kept.bottom - kept.top + 1;
+      const bh = box.bottom - box.top + 1;
+      const tol = Math.max(6 * scale, 0.25 * Math.min(kh, bh));
+      const near = Math.max(
+        Math.abs(kept.left - box.left),
+        Math.abs(kept.right - box.right),
+        Math.abs(kept.top - box.top),
+        Math.abs(kept.bottom - box.bottom),
+      ) <= tol;
+      const ix0 = Math.max(kept.left, box.left);
+      const ix1 = Math.min(kept.right, box.right);
+      const iy0 = Math.max(kept.top, box.top);
+      const iy1 = Math.min(kept.bottom, box.bottom);
+      const inter = (ix1 >= ix0 && iy1 >= iy0) ? (ix1 - ix0 + 1) * (iy1 - iy0 + 1) : 0;
+      const areaA = (kept.right - kept.left + 1) * kh;
+      const areaB = (box.right - box.left + 1) * bh;
+      const iou = inter / Math.max(1, areaA + areaB - inter);
+      if (near || iou >= 0.55) { mergedInto = kept; break; }
+    }
+    if (mergedInto) {
+      mergedInto.left = Math.min(mergedInto.left, box.left);
+      mergedInto.right = Math.max(mergedInto.right, box.right);
+      mergedInto.top = Math.min(mergedInto.top, box.top);
+      mergedInto.bottom = Math.max(mergedInto.bottom, box.bottom);
+      mergedInto.coverage = Math.max(mergedInto.coverage, box.coverage);
+      mergedInto.edges += box.edges;
+    } else {
+      merged.push({ ...box });
+    }
+  }
+  return merged;
 }
 
 function setPixel(pixels, width, height, x, y, b, g, r) {
@@ -159,6 +361,11 @@ function intersects(a, b) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
+function labelConflictsBox(labelRect, box) {
+  return labelRect.left <= box.right && labelRect.right >= box.left
+    && labelRect.top <= box.bottom && labelRect.bottom >= box.top;
+}
+
 /**
  * 在 BGRA 位图上检测候选点击区域并绘制 1–48 编号；直接修改 pixels。
  * 返回 [{ label, cx, cy, box: {x,y,width,height}, labelRect }]，坐标均为原图像素。
@@ -169,8 +376,9 @@ function tagTargets(pixels, width, height, options = {}) {
   const h = Math.round(Number(height));
   const maxTargets = clamp(Math.round(Number(options.maxTargets) || MAX_TARGETS), 1, MAX_TARGETS);
   const scale = clamp(Math.round(Number(options.labelScale) || 1), 1, 3);
+  const scaleFactor = clamp(Number(options.scaleFactor) || 1, 0.5, 4);
   const drawBoxes = options.outline !== false;
-  const boxes = detectRegions(pixels, w, h)
+  const boxes = detectRegions(pixels, w, h, { scaleFactor })
     .slice()
     .sort((a, b) => (a.top - b.top) || (a.left - b.left));
   const targets = [];
@@ -182,25 +390,44 @@ function tagTargets(pixels, width, height, options = {}) {
     const labelW = baseWidth * scale;
     const labelH = BASE_LABEL_HEIGHT * scale;
     const gap = 2 * scale;
-    if (w < labelW || box.top < labelH + gap) continue;
+    if (w < labelW) continue;
     const cx = Math.floor((box.left + box.right) / 2);
     const cy = Math.floor((box.top + box.bottom) / 2);
-    const left = clamp(Math.round(cx - labelW / 2), 0, Math.max(0, w - labelW));
-    const top = box.top - labelH - gap;
-    const labelRect = { left, top, right: left + labelW, bottom: top + labelH };
-    // 标签不能盖住任何其他候选框的原文区域。
-    if (boxes.some((p) => p !== box
-      && p.bottom >= labelRect.top && p.top < labelRect.bottom
-      && p.left < labelRect.right && p.right >= labelRect.left)) continue;
-    if (targets.some((t) => intersects(t.labelRect, labelRect))) continue;
+    const leftDefault = clamp(Math.round(cx - labelW / 2), 0, Math.max(0, w - labelW));
+    const placements = [];
+    if (box.top - labelH - gap >= 0) {
+      placements.push({ left: leftDefault, top: box.top - labelH - gap, inside: false });
+    }
+    if (box.bottom + gap + labelH < h) {
+      placements.push({ left: leftDefault, top: box.bottom + gap, inside: false });
+    }
+    // 顶部/底部都没有空间时，放在目标框内部左上角，尽量不遮住中央可点击区域。
+    placements.push({
+      left: clamp(box.left + gap, 0, Math.max(0, w - labelW)),
+      top: clamp(box.top + gap, 0, Math.max(0, h - labelH)),
+      inside: true,
+    });
+    let picked = null;
+    for (const place of placements) {
+      const rect = { left: place.left, top: place.top, right: place.left + labelW, bottom: place.top + labelH };
+      const conflicts = boxes.some((p) => {
+        if (p === box) return place.inside ? false : labelConflictsBox(rect, p);
+        return labelConflictsBox(rect, p);
+      });
+      if (conflicts) continue;
+      if (targets.some((t) => intersects(t.labelRect, rect))) continue;
+      picked = { rect, inside: place.inside };
+      break;
+    }
+    if (!picked) continue;
     if (drawBoxes) drawOutline(pixels, w, h, box, scale);
-    drawLabel(pixels, w, h, left, top, text, scale);
+    drawLabel(pixels, w, h, picked.rect.left, picked.rect.top, text, scale);
     targets.push({
       label,
       cx,
       cy,
-      box: { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top },
-      labelRect,
+      box: { x: box.left, y: box.top, width: box.right - box.left + 1, height: box.bottom - box.top + 1 },
+      labelRect: picked.rect,
     });
   }
   return targets;

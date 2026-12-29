@@ -14,8 +14,11 @@ function check(ok, label) {
   console.log('  ✓ ' + label);
 }
 
+const SW = 320;
+const SH = 180;
+
 function sample(fillValue) {
-  return Buffer.alloc(diffLib.SAMPLE_WIDTH * diffLib.SAMPLE_HEIGHT, fillValue);
+  return Buffer.alloc(SW * SH, fillValue);
 }
 
 function state(overrides = {}) {
@@ -34,12 +37,13 @@ function state(overrides = {}) {
       },
     ],
     imageSample: sample(10),
-    imageSize: { width: 800, height: 600 },
+    sampleSize: { width: SW, height: SH },
+    imageSize: { width: SW, height: SH },
     ...overrides,
   });
 }
 
-console.log('■ 本地结果核验（窗口/控件/截图像素）');
+console.log('■ 本地结果核验（窗口/控件/局部截图像素）');
 {
   const bgra = Buffer.from([255, 0, 0, 255]);
   const luma = diffLib.sampleLumaFromBitmap(bgra, 1, 1);
@@ -63,11 +67,18 @@ console.log('■ 本地结果核验（窗口/控件/截图像素）');
   });
   check(a.signature === b.signature, '观察指纹忽略 element_id 变化，只比较窗口/控件语义与图像采样');
   const same = diffLib.diffObservationStates(a, b);
-  check(same.compared && !same.changed && same.signals.length === 0, '界面未变化时本地核验判定无变化');
+  check(same.compared && !same.changed && same.signals.length === 0, '界面未变化时本地核验不报变化');
   const noChangeHint = diffLib.buildLocalResultHint(same, { hasMutation: true });
-  check(noChangeHint.includes('未检测到') && noChangeHint.includes('不要立刻重复'), '无变化提示要求模型换策略而不是盲重复');
+  check(noChangeHint.includes('未发现明显画面或窗口状态变化')
+    && noChangeHint.includes('不代表操作一定失败')
+    && !noChangeHint.includes('点偏')
+    && !noChangeHint.includes('动作可能未生效'), '无变化提示改为中性描述，不把无变化归因为点偏/未生效');
   check(diffLib.buildLocalResultHint(same, { hasMutation: false }) === '', '非动作观察不附带本地结果判定');
 
+  const movedSample = sample(10);
+  for (let y = 10; y < 22; y += 1) {
+    for (let x = 10; x < 16; x += 1) movedSample[y * SW + x] = 200;
+  }
   const moved = state({
     window: { id: 1, title: '另存为', isDialog: true, process: 'notepad' },
     elements: [
@@ -80,29 +91,44 @@ console.log('■ 本地结果核验（窗口/控件/截图像素）');
         bounds: { x: 220, y: 20, width: 60, height: 24 },
       },
     ],
-    imageSample: (() => {
-      const s = sample(10);
-      for (let i = 0; i < 120; i += 1) s[i] = 200;
-      return s;
-    })(),
+    imageSample: movedSample,
   });
   const changed = diffLib.diffObservationStates(a, moved);
   const joined = changed.signals.join('\n');
   check(changed.changed && joined.includes('窗口标题已变化') && joined.includes('对话框'), '识别窗口标题与对话框变化');
   check(joined.includes('控件状态变化') && joined.includes('值已变化'), '识别控件值变化并定位控件名');
-  check(joined.includes('截图画面发生变化'), '识别截图像素变化并给出采样比例');
+  check(joined.includes('截图画面发生变化') && joined.includes('局部最大差异'), '识别截图像素变化并给出局部差异');
   const changedHint = diffLib.buildLocalResultHint(changed, { hasMutation: true });
   check(changedHint.includes('检测到') && changedHint.includes('不能证明目标操作已经成功'), '有变化时只给线索，不宣称操作成功');
-  check(changedHint.includes('不要仅为复查重复调用 desktop_observe'), '有变化时提示不要仅为复查再次观察');
+  check(!changedHint.includes('不要仅为复查重复调用 desktop_observe'), '有变化提示不做指令性复查/换策略要求');
 
-  const tiny = sample(10);
-  tiny[0] = 13;
-  const tinyDiff = diffLib.diffObservationStates(a, state({ imageSample: tiny }));
-  check(!tinyDiff.changed, '单个采样点轻微变化不误报为画面变化');
   const singlePixel = sample(10);
   singlePixel[0] = 200;
   const onePxDiff = diffLib.diffObservationStates(a, state({ imageSample: singlePixel }));
-  check(!onePxDiff.changed, '低于采样变化比例阈值的变化不误报');
+  check(!onePxDiff.changed, '单个孤立像素突变不误报为画面变化');
+
+  const tiny = sample(10);
+  for (let y = 40; y < 46; y += 1) {
+    for (let x = 40; x < 46; x += 1) tiny[y * SW + x] = 180;
+  }
+  const smallDiff = diffLib.diffObservationStates(a, state({ imageSample: tiny }));
+  check(smallDiff.changed && smallDiff.image.changed, '6×6 小控件区域翻转可被局部块差分识别');
+  check(smallDiff.image.changedBlocks >= 1 && smallDiff.image.changedBlocks < smallDiff.image.totalBlocks * 0.05, '局部变化只影响少数块而非全图比例阈值');
+  check(smallDiff.image.changedBBox && smallDiff.image.changedBBox.width <= 32 && smallDiff.image.changedBBox.height <= 32, '记录变化包围盒面积用于判断局部变化');
+
+  const subtle = sample(10);
+  subtle[20 * SW + 20] = 13;
+  const subtleDiff = diffLib.diffObservationStates(a, state({ imageSample: subtle }));
+  check(!subtleDiff.changed, '亮度轻微抖动不误报为画面变化');
+
+  const zero = sample(0);
+  const zeroState = state({ imageSample: zero });
+  const checked = sample(0);
+  for (let y = 30; y < 38; y += 1) {
+    for (let x = 30; x < 38; x += 1) checked[y * SW + x] = 120;
+  }
+  const zeroDiff = diffLib.diffObservationStates(zeroState, state({ imageSample: checked }));
+  check(zeroDiff.changed && zeroDiff.image.maxLocalDiff >= 100, '深色界面上的小复选框勾选同样能识别');
 
   const first = diffLib.diffObservationStates(null, a);
   check(!first.compared && first.inconclusive, '缺少上一帧时标记无法比较');
@@ -118,7 +144,7 @@ console.log('■ 本地结果核验（窗口/控件/截图像素）');
   const noImage = diffLib.diffObservationStates(a, state({ imageSample: null }));
   check(!noImage.changed && noImage.inconclusive && diffLib.buildLocalResultHint(noImage, { hasMutation: true }).includes('无法确认画面是否变化'), '图像不可用且状态未变时不断言无变化');
   const sizeChanged = diffLib.diffObservationStates(a, state({
-    imageSample: sample(10), imageSize: { width: 1000, height: 700 },
+    imageSample: sample(10), imageSize: { width: 400, height: 220 },
   }));
   check(sizeChanged.changed && sizeChanged.signals.some((s) => s.includes('目标画面尺寸变化')), '识别窗口画面尺寸变化');
 }

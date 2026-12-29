@@ -22,6 +22,7 @@ public class WinInfo {
 }
 
 public static class NaviInput {
+  public static int SelfPid = 0;
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -124,41 +125,58 @@ public static class NaviInput {
     return sb.ToString();
   }
 
+  static bool IsOwnProcess(int pid, string pn) {
+    if (pid > 0 && SelfPid > 0 && pid == SelfPid) return true;
+    return string.Equals(pn, "Navi", StringComparison.OrdinalIgnoreCase);
+  }
+
+  // Raw window info for an explicit handle: does NOT require a non-empty title and does NOT hide own windows.
+  static WinInfo BuildWindowInfo(IntPtr h) {
+    if (h == IntPtr.Zero || !IsWindow(h) || !IsWindowVisible(h)) return null;
+    string title = SafeTitle(h);
+    string cls = SafeClass(h);
+    uint pid = 0;
+    GetWindowThreadProcessId(h, out pid);
+    string pn = "";
+    try { pn = Process.GetProcessById((int)pid).ProcessName; } catch {}
+    WinInfo w = new WinInfo();
+    w.Handle = h.ToInt64();
+    w.Title = title;
+    w.ClassName = cls;
+    w.Pid = (int)pid;
+    w.ProcessName = pn;
+    RECT r;
+    if (GetWindowRect(h, out r)) {
+      w.X = r.Left; w.Y = r.Top; w.Width = r.Right - r.Left; w.Height = r.Bottom - r.Top;
+    }
+    w.Minimized = IsIconic(h);
+    w.Foreground = (h == GetForegroundWindow());
+    IntPtr owner = GetWindow(h, 4);
+    if (owner != IntPtr.Zero) {
+      w.Owner = owner.ToInt64();
+      w.OwnerTitle = SafeTitle(owner);
+    }
+    return w;
+  }
+
+  public static WinInfo GetWindowInfo(long hwnd) {
+    if (hwnd <= 0) return null;
+    return BuildWindowInfo(new IntPtr(hwnd));
+  }
+
   public static List<WinInfo> ListWindows(bool includeShell) {
     List<WinInfo> list = new List<WinInfo>();
-    IntPtr fg = GetForegroundWindow();
     EnumWindows(delegate(IntPtr h, IntPtr l) {
       try {
-        if (!IsWindowVisible(h)) return true;
-        string title = SafeTitle(h);
-        if (title.Length == 0) return true;
-        string cls = SafeClass(h);
-        uint pid = 0;
-        GetWindowThreadProcessId(h, out pid);
-        string pn = "";
-        try { pn = Process.GetProcessById((int)pid).ProcessName; } catch {}
+        WinInfo w = BuildWindowInfo(h);
+        if (w == null) return true;
+        // 对外窗口列表仍只展示有标题窗口；显式 hwnd / 前台 / 遮挡判定走 GetWindowInfo。
+        if (w.Title.Length == 0) return true;
         if (!includeShell) {
-          if (pn == "Navi") return true;
-          if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
-          if (cls == "Progman" && title == "Program Manager") return true;
-          if (cls == "WorkerW") return true;
-        }
-        WinInfo w = new WinInfo();
-        w.Handle = h.ToInt64();
-        w.Title = title;
-        w.ClassName = cls;
-        w.Pid = (int)pid;
-        w.ProcessName = pn;
-        RECT r;
-        if (GetWindowRect(h, out r)) {
-          w.X = r.Left; w.Y = r.Top; w.Width = r.Right - r.Left; w.Height = r.Bottom - r.Top;
-        }
-        w.Minimized = IsIconic(h);
-        w.Foreground = (h == fg);
-        IntPtr owner = GetWindow(h, 4);
-        if (owner != IntPtr.Zero) {
-          w.Owner = owner.ToInt64();
-          w.OwnerTitle = SafeTitle(owner);
+          if (IsOwnProcess(w.Pid, w.ProcessName)) return true;
+          if (w.ClassName == "Shell_TrayWnd" || w.ClassName == "Shell_SecondaryTrayWnd") return true;
+          if (w.ClassName == "Progman" && w.Title == "Program Manager") return true;
+          if (w.ClassName == "WorkerW") return true;
         }
         list.Add(w);
       } catch {}
@@ -168,10 +186,7 @@ public static class NaviInput {
   }
 
   public static WinInfo FindWindowById(long hwnd) {
-    foreach (WinInfo w in ListWindows(true)) {
-      if (w.Handle == hwnd) return w;
-    }
-    return null;
+    return GetWindowInfo(hwnd);
   }
 
   public static WinInfo FindOwnedDialog(long hwnd) {
@@ -201,11 +216,10 @@ public static class NaviInput {
   public static WinInfo ForegroundWindowInfo() {
     IntPtr fg = GetForegroundWindow();
     if (fg == IntPtr.Zero) return null;
-    long id = fg.ToInt64();
-    foreach (WinInfo w in ListWindows(false)) {
-      if (w.Handle == id) return w;
-    }
-    return null;
+    WinInfo w = BuildWindowInfo(fg);
+    if (w == null) return null;
+    if (IsOwnProcess(w.Pid, w.ProcessName)) return null;
+    return w;
   }
 
   public static WinInfo LaunchAndWait(string target, int timeoutMs) {
@@ -259,7 +273,7 @@ public static class NaviInput {
     for (int y = 0; y < limit; y++) {
       int row = y * stride;
       for (int x = 0; x < width; x++) {
-        if (bgra[row + x * 4 + 3] != 0) {
+        if (bgra[row + x * 4 + 3] >= 16) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (y < minY) minY = y;
