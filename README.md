@@ -24,7 +24,7 @@
 
 ### Windows
 
-下载 `Navi-1.3.22-win32-x64.zip` 并解压：
+下载 `Navi-1.3.23-win32-x64.zip` 并解压：
 
 1. 双击根目录的 `Navi.exe` 启动（会自动转交给 `%LOCALAPPDATA%\Navi\` 下的安装副本）。
 2. 首次使用点右侧齿轮打开设置，选择 AI 来源并填写配置，点“测试连接”后“保存并应用”。
@@ -34,10 +34,10 @@
 
 ### Linux
 
-下载 `Navi-1.3.22-linux-x64.deb`（x86_64，X11 / XWayland）：
+下载 `Navi-1.3.23-linux-x64.deb`（x86_64，X11 / XWayland）：
 
 ```bash
-sudo apt install ./Navi-1.3.22-linux-x64.deb
+sudo apt install ./Navi-1.3.23-linux-x64.deb
 ```
 
 可选依赖可用 `sudo apt install tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-jpn xdotool xclip x11-utils imagemagick` 一次装齐。平台差异、依赖说明与卸载方式见 [docs/PLATFORM.md](docs/PLATFORM.md)。

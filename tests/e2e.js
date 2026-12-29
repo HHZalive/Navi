@@ -537,14 +537,17 @@ async function testMainUiAndQuickOptions() {
   check(meta0.includes('DeepSeek') && meta0.includes('deepseek-flash') && meta0.includes('中') && meta0.includes('完全开放'), '输入框下方显示来源、模型、思考强度与权限（' + meta0 + '）');
   check((await page.locator('#input').getAttribute('placeholder')).includes('API Key'), '未填 Key 时输入框提示先到设置填写 API Key');
   const shortcuts0 = await app.evaluate(() => global.__daTest.getShortcuts());
-  check(shortcuts0.primary && shortcuts0.alias, '全局快捷键 Ctrl+Alt+J 与 Ctrl+Alt+Space 已注册');
+  check(shortcuts0.primary && !shortcuts0.alias, '全局快捷键仅注册 Ctrl+Alt+Space，已移除 Ctrl+Alt+J');
 
-  // 多行输入自动增高且回车发送、Shift+回车换行
+  // 多行输入自动增高且回车发送、Shift+回车与 Ctrl+回车换行
   await page.fill('#input', '第一行');
   await page.press('#input', 'Shift+Enter');
   await page.keyboard.type('第二行');
+  await page.press('#input', 'Control+Enter');
+  await page.keyboard.type('第三行');
   const lines = await page.locator('#input').evaluate((el) => ({ value: el.value, clientHeight: el.clientHeight }));
   check(lines.value.includes('\n'), 'Shift+Enter 可在输入框内换行');
+  check((lines.value.match(/\n/g) || []).length === 2 && lines.value.endsWith('第三行'), 'Ctrl+Enter 可在输入框内换行');
   check(lines.clientHeight > 20, '多行输入时输入框自动增高');
   check(!(await page.locator('#sendBtn').isDisabled()), '有内容后发送按钮可用');
   await page.fill('#input', '');

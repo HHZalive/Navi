@@ -72,7 +72,7 @@ function isDirWritable(dir) {
 let migratedFromLegacy = false;
 const displaySession = platform.getDisplaySession(process.env);
 let trayAvailable = true;
-const shortcutStatus = { primary: false, alias: false };
+const shortcutStatus = { primary: false };
 
 function resolveDataDir() {
   const resolved = platform.resolveDataDir({
@@ -433,7 +433,7 @@ function rebuildTrayMenu() {
       click: (item) => applyConfigFlag('autoStart', Boolean(item.checked)),
     },
     { type: 'separator' },
-    { label: '唤醒快捷键  Ctrl+Alt+J / Ctrl+Alt+Space', enabled: false },
+    { label: '唤醒快捷键  Ctrl+Alt+Space', enabled: false },
     { type: 'separator' },
     { label: '退出 Navi', click: () => quitApp() },
   ]);
@@ -553,7 +553,6 @@ function buildAppInfo() {
     // 全局唤醒快捷键注册结果（失败时设置页会提示，避免用户以为已生效）。
     shortcuts: {
       primary: { accelerator: TOGGLE_SHORTCUTS.primary, ok: Boolean(shortcutStatus.primary) },
-      alias: { accelerator: TOGGLE_SHORTCUTS.alias, ok: Boolean(shortcutStatus.alias) },
     },
   };
 }
@@ -3037,8 +3036,7 @@ function createMainWindow() {
 }
 
 const TOGGLE_SHORTCUTS = {
-  primary: 'CommandOrControl+Alt+J',
-  alias: 'CommandOrControl+Alt+Space',
+  primary: 'CommandOrControl+Alt+Space',
 };
 
 function toggleMainWindowFromShortcut() {
@@ -3181,7 +3179,6 @@ async function bootstrap() {
       toggleMainWindowFromShortcut,
       getShortcuts: () => ({
         primary: globalShortcut.isRegistered(TOGGLE_SHORTCUTS.primary),
-        alias: globalShortcut.isRegistered(TOGGLE_SHORTCUTS.alias),
       }),
       getAutomationCalls: () => (lastAutomationExecutor && Array.isArray(lastAutomationExecutor.mockCalls)
         ? JSON.parse(JSON.stringify(lastAutomationExecutor.mockCalls))

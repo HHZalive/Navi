@@ -81,8 +81,7 @@ async function phaseApp() {
         check((fs.statSync(dataDir).mode & 0o777) === 0o700, '数据目录权限被收紧为 0700（hardenDataDir）');
       }
       check(a.security && typeof a.security.backend === 'string' && a.security.backend.length > 0, 'appInfo.security 带密钥后端信息（backend=' + (a.security && a.security.backend) + '，weak=' + (a.security && a.security.weak) + '）');
-      check(a.shortcuts && a.shortcuts.primary && typeof a.shortcuts.primary.ok === 'boolean' && a.shortcuts.alias && typeof a.shortcuts.alias.ok === 'boolean', 'appInfo.shortcuts 带主/备用唤醒快捷键结果');
-      note('密钥后端：' + a.security.backend + (a.security.weak ? '（降级：weak）' : '（强后端）') + '；快捷键 primary.ok=' + a.shortcuts.primary.ok + ', alias.ok=' + a.shortcuts.alias.ok);
+      check(a.shortcuts && a.shortcuts.primary && typeof a.shortcuts.primary.ok === 'boolean' && !a.shortcuts.alias, 'appInfo.shortcuts 只带 Ctrl+Alt+Space 唤醒快捷键结果');
     } else {
       check(false, '测试模式未暴露 global.__daTest.getState().appInfo');
       if (stderr) console.error('stderr tail:', stderr.slice(-1500));

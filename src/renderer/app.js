@@ -198,7 +198,7 @@
     var running = Boolean(state.runtime.running);
     els.composer.classList.toggle('running', running);
     els.sendBtn.classList.toggle('running', running);
-    els.sendBtn.title = running ? '停止' : '发送 (Enter)';
+    els.sendBtn.title = running ? '停止' : '发送 (Enter)，换行 (Ctrl+Enter / Shift+Enter)';
     els.sendBtn.setAttribute('aria-label', running ? '停止' : '发送');
     updateComposerMeta();
     updateControls();
@@ -1083,9 +1083,19 @@
     });
 
     els.input.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter') return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.ctrlKey) {
+        // Ctrl+Enter 在光标处换行。
+        event.preventDefault();
+        var start = typeof els.input.selectionStart === 'number' ? els.input.selectionStart : els.input.value.length;
+        var end = typeof els.input.selectionEnd === 'number' ? els.input.selectionEnd : start;
+        els.input.setRangeText('\n', start, end, 'end');
+        els.input.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       // Android 软键盘的回车用于换行，发送统一走发送按钮；桌面维持回车发送。
-      if (event.key === 'Enter' && !event.shiftKey && !IS_ANDROID) {
-        if (event.isComposing || event.keyCode === 229) return;
+      if (!event.shiftKey && !IS_ANDROID) {
         event.preventDefault();
         if (state.runtime.running) {
           showToast('当前任务仍在进行中，可点击右侧按钮停止。');

@@ -762,7 +762,6 @@
       if (sc) {
         var bad = [];
         if (sc.primary && sc.primary.ok === false) bad.push(String(sc.primary.accelerator || '').replace(/CommandOrControl/g, 'Ctrl'));
-        if (sc.alias && sc.alias.ok === false) bad.push(String(sc.alias.accelerator || '').replace(/CommandOrControl/g, 'Ctrl'));
         if (bad.length) notes.push('唤醒快捷键未生效（可能被占用）：' + bad.join('、'));
       }
       if (IS_ANDROID) {
@@ -771,7 +770,7 @@
           + (notes.length ? ' · ' + notes.join('；') : '');
       } else {
         els.fineprint.textContent = state.appInfo.name + ' v' + state.appInfo.version
-          + ' · Esc 收起；Ctrl+Alt+J / Ctrl+Alt+Space 唤醒。'
+          + ' · Esc 收起；Ctrl+Alt+Space 唤醒。'
           + (notes.length ? ' · ' + notes.join('；') : '');
       }
       els.fineprint.title = '数据保存在：' + state.appInfo.dataDir;
@@ -1161,6 +1160,26 @@
     els.testBtn.addEventListener('click', testConnection);
     els.saveBtn.addEventListener('click', saveSettings);
     els.closeBtn.addEventListener('click', function () { api.closeSettings(); });
+    var titleMarkClicks = 0;
+    if (els.titleMark) {
+      els.titleMark.addEventListener('click', function () {
+        titleMarkClicks += 1;
+        if (titleMarkClicks < 9) return;
+        titleMarkClicks = 0;
+        if (els.thanksOverlay) els.thanksOverlay.hidden = false;
+        if (els.thanksCloseBtn) els.thanksCloseBtn.focus();
+      });
+    }
+    if (els.thanksCloseBtn) {
+      els.thanksCloseBtn.addEventListener('click', function () {
+        if (els.thanksOverlay) els.thanksOverlay.hidden = true;
+      });
+    }
+    if (els.thanksOverlay) {
+      els.thanksOverlay.addEventListener('click', function (event) {
+        if (event.target === els.thanksOverlay) els.thanksOverlay.hidden = true;
+      });
+    }
     els.webLoginBtn.addEventListener('click', loginWebAccount);
     els.webLogoutBtn.addEventListener('click', logoutWebAccount);
     els.quitBtn.addEventListener('click', function () {
@@ -1264,6 +1283,11 @@
 
     window.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !event.isComposing) {
+        if (els.thanksOverlay && !els.thanksOverlay.hidden) {
+          event.preventDefault();
+          els.thanksOverlay.hidden = true;
+          return;
+        }
         if (state.modelMenuOpen) {
           event.preventDefault();
           closeModelMenu();
@@ -1337,6 +1361,9 @@
     els.quitBtn = $('quitBtn');
     els.saveBtn = $('saveBtn');
     els.closeBtn = $('closeBtn');
+    els.titleMark = document.querySelector('.title-mark');
+    els.thanksOverlay = $('thanksOverlay');
+    els.thanksCloseBtn = $('thanksCloseBtn');
     els.scrollArea = $('scrollArea');
 
     bindUi();
