@@ -512,18 +512,6 @@
     return els.feed.scrollHeight - els.feed.scrollTop - els.feed.clientHeight < 64;
   }
 
-  function updateFeedTopFade() {
-    if (!els.feed) return;
-    var amount = Math.min(1, Math.max(0, els.feed.scrollTop) / 20);
-    els.feed.style.setProperty('--feed-fade-top', amount.toFixed(3));
-    if (els.stage) {
-      var feedRect = els.feed.getBoundingClientRect();
-      var stageRect = els.stage.getBoundingClientRect();
-      els.stage.style.setProperty('--feed-top', Math.max(0, feedRect.top - stageRect.top).toFixed(1) + 'px');
-      els.stage.classList.toggle('feed-fade-active', amount > 0.01);
-    }
-  }
-
   function renderConversation(options) {
     options = options || {};
     var frag = document.createDocumentFragment();
@@ -543,7 +531,6 @@
     els.feed.replaceChildren(frag);
     els.feed.classList.toggle('has-items', total > 0);
     if (options.scrollBottom) els.feed.scrollTop = els.feed.scrollHeight;
-    updateFeedTopFade();
     manageTicker();
   }
 
@@ -597,7 +584,6 @@
       toolsEl.hidden = !toolsHtml;
     }
     if (near) els.feed.scrollTop = els.feed.scrollHeight;
-    updateFeedTopFade();
   }
 
   /* ----------------------------- Options panel ----------------------------- */
@@ -1302,7 +1288,6 @@
     els.hideBtn.addEventListener('click', function () { api.hideToTray(); });
 
     els.feed.addEventListener('click', handleFeedClick);
-    els.feed.addEventListener('scroll', updateFeedTopFade, { passive: true });
     if (els.imageViewerClose) els.imageViewerClose.addEventListener('click', closeImageViewer);
     if (els.imageViewerSave) els.imageViewerSave.addEventListener('click', saveViewerImage);
     if (els.imageViewer) {
@@ -1332,7 +1317,6 @@
   function observeStageSize() {
     function report() {
       state.resizeRaf = 0;
-      updateFeedTopFade();
       var stageRect = els.stage.getBoundingClientRect();
       var h = Math.ceil(stageRect.height);
       if (!(h > 0)) return;
